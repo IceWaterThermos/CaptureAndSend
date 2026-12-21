@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Vet, Test & Build (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run unit & lifecycle tests
+        run: go test -count=1 -v ./...
+
+      - name: Build MultiCaptureScreenShot.exe
+        run: go build -ldflags "-H=windowsgui -s -w" -o dist/MultiCaptureScreenShot.exe .
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiCaptureScreenShot-windows-amd64
+          path: dist/MultiCaptureScreenShot.exe
+          retention-days: 14

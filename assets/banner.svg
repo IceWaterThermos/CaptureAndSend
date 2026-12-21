@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="MultiCaptureScreenShot — Instant Pinned Multi-Capture Overlay for Windows">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1220"/>
+      <stop offset="52%" stop-color="#111C34"/>
+      <stop offset="100%" stop-color="#0D2238"/>
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="20%" cy="50%" r="38%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRight" cx="82%" cy="50%" r="40%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="winBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94A3B8" fill-opacity="0.14"/>
+    </pattern>
+    <filter id="softShadow" x="-18%" y="-18%" width="136%" height="136%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#020617" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded dark container -->
+  <rect x="0" y="0" width="1200" height="320" rx="20" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1200" height="320" rx="20" fill="url(#grid)"/>
+  <rect x="0" y="0" width="1200" height="320" rx="20" fill="url(#glowLeft)"/>
+  <rect x="0" y="0" width="1200" height="320" rx="20" fill="url(#glowRight)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="19" fill="none" stroke="#334155" stroke-opacity="0.6" stroke-width="1.5"/>
+
+  <!-- Left: Brand Emblem (Viewfinder + Pinned Floating Frame) -->
+  <g transform="translate(64, 92)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="116" height="116" rx="24" fill="#0F172A" stroke="#334155" stroke-width="1.5"/>
+    <!-- Viewfinder corner brackets -->
+    <path d="M18 36 L18 20 Q18 18 20 18 L36 18" fill="none" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M80 18 L96 18 Q98 18 98 20 L98 36" fill="none" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M18 80 L18 96 Q18 98 20 98 L36 98" fill="none" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round"/>
+    <!-- Floating captured card -->
+    <rect x="30" y="30" width="66" height="60" rx="8" fill="#2563EB"/>
+    <rect x="34" y="44" width="58" height="42" rx="4" fill="#F1F5F9"/>
+    <!-- Caption bar dots -->
+    <rect x="38" y="35" width="22" height="4" rx="2" fill="#93C5FD"/>
+    <!-- Mountain / sun preview inside card -->
+    <circle cx="77" cy="56" r="5" fill="#0EA5E9"/>
+    <path d="M39 82 L55 62 L66 74 L74 66 L87 82 Z" fill="#2563EB"/>
+    <!-- Pushpin badge -->
+    <circle cx="96" cy="96" r="19" fill="#0B1220"/>
+    <circle cx="96" cy="96" r="14" fill="#0EA5E9"/>
+    <!-- Clean pushpin silhouette -->
+    <rect x="90" y="88" width="12" height="3.2" rx="1.2" fill="#FFFFFF"/>
+    <path d="M92.5 91 L99.5 91 L101 97 L91 97 Z" fill="#FFFFFF"/>
+    <rect x="89" y="96.5" width="14" height="2.6" rx="1.2" fill="#FFFFFF"/>
+    <path d="M94.8 99 L97.2 99 L96 105.5 Z" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Center: Title, Tagline & Feature Pills -->
+  <g transform="translate(206, 108)">
+    <text x="0" y="32" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" fill="#F8FAFC" letter-spacing="-0.8">
+      MultiCapture<tspan fill="url(#accent)">ScreenShot</tspan>
+    </text>
+    <text x="2" y="70" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="19" font-weight="400" fill="#CBD5E1">
+      Pin multiple screen captures side-by-side on Windows — no saving required.
+    </text>
+
+    <!-- Feature pills -->
+    <g transform="translate(0, 96)">
+      <rect x="0" y="0" width="126" height="30" rx="15" fill="#1E293B" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="63" y="20" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#7DD3FC">Win + Shift + A</text>
+
+      <rect x="136" y="0" width="142" height="30" rx="15" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+      <text x="207" y="20" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#93C5FD">Always-on-Top Pin</text>
+
+      <rect x="288" y="0" width="132" height="30" rx="15" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+      <text x="354" y="20" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#FDE68A">Single ~2.1MB .exe</text>
+
+      <rect x="430" y="0" width="106" height="30" rx="15" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+      <text x="483" y="20" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#E2E8F0">Pure Go</text>
+    </g>
+  </g>
+
+  <!-- Right: Multi-Capture Pinned Windows Illustration -->
+  <g transform="translate(834, 62)" filter="url(#softShadow)">
+    <!-- Window #1 (Back-left) -->
+    <g transform="translate(0, 0)">
+      <rect x="0" y="0" width="176" height="126" rx="8" fill="#0F172A" stroke="#38BDF8" stroke-width="1.8"/>
+      <path d="M1 8 Q1 1 8 1 L168 1 Q175 1 175 8 L175 24 L1 24 Z" fill="url(#winBar)"/>
+      <rect x="0" y="0" width="176" height="3" rx="1.5" fill="#38BDF8"/>
+      <text x="10" y="16" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="600" fill="#E2E8F0">Capture #1 · 640×400</text>
+      <!-- Pin button active -->
+      <rect x="132" y="5" width="18" height="14" rx="4" fill="#2563EB"/>
+      <circle cx="141" cy="12" r="2.6" fill="#FFFFFF"/>
+      <!-- Close button -->
+      <path d="M158 9 L164 15 M164 9 L158 15" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round"/>
+      <!-- Captured chart content -->
+      <rect x="12" y="34" width="152" height="80" rx="4" fill="#1E293B"/>
+      <rect x="24" y="84" width="18" height="22" rx="2" fill="#38BDF8"/>
+      <rect x="50" y="68" width="18" height="38" rx="2" fill="#60A5FA"/>
+      <rect x="76" y="52" width="18" height="54" rx="2" fill="#818CF8"/>
+      <rect x="102" y="60" width="18" height="46" rx="2" fill="#38BDF8"/>
+      <rect x="128" y="42" width="18" height="64" rx="2" fill="#34D399"/>
+    </g>
+
+    <!-- Window #2 (Front-right, overlapping for side-by-side comparison) -->
+    <g transform="translate(124, 68)">
+      <rect x="0" y="0" width="184" height="128" rx="8" fill="#0F172A" stroke="#38BDF8" stroke-width="2"/>
+      <path d="M1 8 Q1 1 8 1 L176 1 Q183 1 183 8 L183 24 L1 24 Z" fill="url(#winBar)"/>
+      <rect x="0" y="0" width="184" height="3" rx="1.5" fill="#38BDF8"/>
+      <text x="10" y="16" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="600" fill="#F8FAFC">Capture #2 · 85%</text>
+      <!-- Pin button active -->
+      <rect x="140" y="5" width="18" height="14" rx="4" fill="#2563EB"/>
+      <circle cx="149" cy="12" r="2.6" fill="#FFFFFF"/>
+      <!-- Close button -->
+      <path d="M166 9 L172 15 M172 9 L166 15" stroke="#CBD5E1" stroke-width="1.6" stroke-linecap="round"/>
+      <!-- Captured code / UI content -->
+      <rect x="12" y="34" width="160" height="82" rx="4" fill="#1E293B"/>
+      <rect x="22" y="45" width="52" height="7" rx="3.5" fill="#38BDF8"/>
+      <rect x="80" y="45" width="38" height="7" rx="3.5" fill="#818CF8"/>
+      <rect x="22" y="61" width="124" height="6" rx="3" fill="#64748B"/>
+      <rect x="22" y="75" width="96" height="6" rx="3" fill="#475569"/>
+      <rect x="22" y="89" width="136" height="6" rx="3" fill="#64748B"/>
+      <rect x="22" y="102" width="64" height="6" rx="3" fill="#34D399"/>
+      <!-- Resize grip hint on bottom-right corner -->
+      <path d="M170 122 L178 114 M174 122 L178 118" stroke="#38BDF8" stroke-width="1.5" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>
