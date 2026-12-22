@@ -582,8 +582,14 @@ func (w *Window) RefreshPinState() {
 	}
 }
 
-// allCapturesPinned는 열린 캡처 창과 클립 카드가 하나 이상 있고 모두 고정되어 있는지 알려 준다.
-func (w *Window) allCapturesPinned() bool {
+// allWindowsPinned는 이 AI Chat 창과 열린 모든 캡처 창·클립 카드가 항상 위에 고정되어 있는지 알려 준다.
+func (w *Window) allWindowsPinned() bool {
+	if !w.pinned {
+		return false
+	}
+	if w.attachCount == 0 {
+		return true
+	}
 	if w.actions.PinCounts == nil {
 		return false
 	}
@@ -1371,8 +1377,8 @@ func (w *Window) paint(hdc uintptr) {
 		sending:     sending,
 		sentFlash:   w.sentFlash,
 		canCloseAll: w.attachCount > 0,
-		canPinAll:   w.attachCount > 0,
-		allPinned:   w.attachCount > 0 && w.allCapturesPinned(),
+		canPinAll:   true,
+		allPinned:   w.allWindowsPinned(),
 		inputBox:    w.inputBoxState(),
 		hoverHit:    w.hoverHit,
 		pressedHit:  w.pressedHit,
@@ -1497,13 +1503,10 @@ func (w *Window) tooltipText(hit int) string {
 	case hitCapture:
 		return "Capture region (Win + Shift + A)"
 	case hitPinAll:
-		if w.attachCount == 0 {
-			return "No open captures"
+		if w.allWindowsPinned() {
+			return "Unpin all windows (captures, clips & AI Chat)"
 		}
-		if w.allCapturesPinned() {
-			return "Unpin all captures and clips"
-		}
-		return "Pin all captures and clips on top"
+		return "Pin all windows on top (captures, clips & AI Chat)"
 	case hitCloseAll:
 		if w.attachCount == 0 {
 			return "No open captures"
@@ -1649,13 +1652,11 @@ func (w *Window) onButton(hit int) {
 			w.actions.Capture()
 		}
 	case hitPinAll:
-		// 모두 고정되어 있으면 모두 풀고, 하나라도 풀려 있으면 모두 고정한다.
-		switch {
-		case w.attachCount == 0:
-		case w.allCapturesPinned() && w.actions.UnpinAll != nil:
-			w.unpinAllCaptures()
-		case w.actions.PinAll != nil:
-			w.pinAllCaptures()
+		// AI Chat과 열린 캡처·클립이 모두 고정되어 있으면 모두 풀고, 하나라도 풀려 있으면 모두 고정한다.
+		if w.allWindowsPinned() {
+			w.unpinAllWindows()
+		} else {
+			w.pinAllWindows()
 		}
 	case hitCloseAll:
 		if w.attachCount > 0 && w.actions.CloseAll != nil {
@@ -1673,16 +1674,16 @@ func (w *Window) onButton(hit int) {
 	}
 }
 
-// pinAllCaptures는 열린 캡처 창과 영상 클립 카드를 모두 항상 위에 고정해 앞으로 가져오고 결과를 상태 줄에 알린다.
-// 이 입력창이 고정되어 있으면 캡처 창보다 앞에 다시 올려, 방금 누른 창이 가려지지 않게 한다.
-func (w *Window) pinAllCaptures() {
-	n := w.actions.PinAll()
-	if w.pinned {
-		w.SetPinned(true)
+// pinAllWindows는 열린 캡처 창, 영상 클립 카드, 그리고 이 AI Chat 창까지 모두 항상 위에 고정해 앞으로 가져온다.
+// 이 입력창을 마지막에 올려 방금 누른 창이 캡처 창에 가려지지 않게 한다.
+func (w *Window) pinAllWindows() {
+	n := 0
+	if w.actions.PinAll != nil {
+		n += w.actions.PinAll()
 	}
+	w.SetPinned(true)
+	n++
 	switch n {
-	case 0:
-		w.setStatus(statusWarn, "No open captures", "")
 	case 1:
 		w.setStatus(statusInfo, "Pinned 1 window on top", "")
 	default:
@@ -1690,12 +1691,19 @@ func (w *Window) pinAllCaptures() {
 	}
 }
 
-// unpinAllCaptures는 고정된 캡처 창과 영상 클립 카드를 모두 풀고 결과를 상태 줄에 알린다.
-func (w *Window) unpinAllCaptures() {
-	n := w.actions.UnpinAll()
+// unpinAllWindows는 고정된 캡처 창, 영상 클립 카드, 그리고 이 AI Chat 창의 고정을 모두 푼다.
+func (w *Window) unpinAllWindows() {
+	n := 0
+	if w.actions.UnpinAll != nil {
+		n += w.actions.UnpinAll()
+	}
+	if w.pinned {
+		w.SetPinned(false)
+		n++
+	}
 	switch n {
 	case 0:
-		w.setStatus(statusWarn, "No pinned captures", "")
+		w.setStatus(statusWarn, "No pinned windows", "")
 	case 1:
 		w.setStatus(statusInfo, "Unpinned 1 window", "")
 	default:

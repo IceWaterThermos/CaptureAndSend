@@ -111,16 +111,14 @@
 
 ## D-product-name
 
-- 결정 날짜: 2026-12-21
-- 배경: 처음 저장소와 Go 모듈 이름은 MultiCaptureScreenShot이었는데, 데이터 폴더·로그·대화방 설정은 이미 `%LOCALAPPDATA%\CaptureAgent`를 쓰고 있었다. 트레이와 자동 시작 항목만 옛 이름이라 사용자에게 두 이름이 섞여 보였다. 소스를 올리는 저장소는 `IceWaterThermos/CaptureAndSend`가 되었다.
+- 결정 날짜: 2026-12-22
+- 배경: 처음 저장소와 Go 모듈 이름은 MultiCaptureScreenShot이었는데, 데이터 폴더·로그·대화방 설정은 `%LOCALAPPDATA%\CaptureAgent`를 쓰고 소스를 올리는 저장소는 `IceWaterThermos/CaptureAndSend`가 되었다. GitHub 배너, 워크플로 릴리스 자산, 문서와 창 클래스에 옛 이름이 남아 혼동을 주었다.
 - 결정:
-  - 사용자에게 보이는 제품명은 CaptureAgent로 한다. 트레이 툴팁·알림, 자동 시작 Run 값, 빌드하는 실행 파일 이름, 이슈·PR 템플릿이 해당한다.
-  - 사용자가 자동 시작을 켜거나 끌 때 옛 이름 `MultiCaptureScreenShot`의 Run 값을 새 이름으로 옮긴다. 옛 값이 남아 있어도 자동 시작과 트레이 메뉴의 체크 표시는 정상으로 동작한다.
-  - Go 모듈 경로는 저장소에 맞춰 `github.com/IceWaterThermos/CaptureAndSend`로 한다. README와 CONTRIBUTING의 저장소 주소도 이 저장소를 가리킨다.
-  - 창 클래스 이름과 GitHub 릴리스 자산 이름(`MultiCaptureScreenShot*`)은 바꾸지 않는다.
-- 검토한 대안: 모듈 경로를 옛 저장소 이름으로 두는 방식은 import 경로가 실제 저장소와 어긋나서 쓰지 않았다. 릴리스 자산 이름까지 바꾸는 방식은 배포 링크 변경이 따라와서 제외했다.
-- 영향: CI와 릴리스 워크플로가 만드는 실행 파일 이름은 `MultiCaptureScreenShot*.exe` 그대로라 README의 빌드 이름 `CaptureAgent.exe`와 다르다.
-- 영향: README 본문은 CaptureAgent를 쓰지만 배너 그림(`assets/banner.svg`), CONTRIBUTING, CHANGELOG는 아직 옛 제품 이름 `MultiCaptureScreenShot`을 쓴다. 그래서 저장소 이름(CaptureAndSend), 옛 이름, 앱 이름(CaptureAgent)이 함께 보인다.
+  - 사용자와 GitHub에 보이는 제품명, 배너(`assets/banner.svg`), 문서(`README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`), CI/릴리스 자산 이름(`CaptureAgent.exe`, `CaptureAgent-windows-amd64.exe`), Win32 창 클래스/제목(`CaptureAgentOverlayClass`, `CaptureAgentViewerClass`), 트레이 툴팁·알림, 자동 시작 Run 값을 모두 **CaptureAgent**로 통일한다.
+  - 사용자가 자동 시작을 켜거나 끌 때 옛 이름 `MultiCaptureScreenShot`의 Run 값을 새 이름으로 옮긴다(`internal/config/autostart_windows.go`). 옛 값이 남아 있어도 자동 시작과 트레이 메뉴의 체크 표시는 정상으로 동작한다.
+  - Go 모듈 경로는 저장소에 맞춰 `github.com/IceWaterThermos/CaptureAndSend`로 둔다.
+- 검토한 대안: CI/릴리스 자산 이름과 배너에 옛 이름을 남겨 두는 방식은 GitHub 저장소 첫 화면과 다운로드 파일 이름이 제품명과 어긋나 제외했다.
+- 영향: `v1.1.0` 이후 새 릴리스부터 다운로드 파일 이름이 `CaptureAgent-windows-amd64.exe`로 통일된다.
 
 ## D-viewer-small-capture-sizing
 

@@ -1,8 +1,14 @@
 # Changelog
 
-All notable changes to **MultiCaptureScreenShot** will be documented in this file.
+All notable changes to **CaptureAgent** will be documented in this file.
 
 ## [Unreleased]
+
+## [1.1.1] - 2026-12-22
+
+### Changed
+- **Pin all / Unpin all** in the AI Chat caption bar now includes the AI Chat window itself along with all open capture windows and video clip cards, keeping AI Chat in front when pinning all and toggling all windows together (works even with no open captures).
+- Unified remaining `MultiCaptureScreenShot` branding across the repository banner (`assets/banner.svg`), CI/release artifacts (`CaptureAgent.exe`, `CaptureAgent-windows-amd64.exe`), documentation (`CONTRIBUTING.md`, `CHANGELOG.md`, `docs/decisions.md`), and Win32 window classes (`CaptureAgentOverlayClass`, `CaptureAgentViewerClass`) to **CaptureAgent**.
 
 ## [1.1.0] - 2026-12-22
 

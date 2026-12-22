@@ -1,6 +1,6 @@
-# Contributing to MultiCaptureScreenShot
+# Contributing to CaptureAgent
 
-Thanks for your interest in contributing to **MultiCaptureScreenShot**!
+Thanks for your interest in contributing to **CaptureAgent**!
 
 ## Design Principles
 

@@ -470,10 +470,29 @@ func TestAIChatWindowLifecycleAndVisualDump(t *testing.T) {
 	})
 	win.disableSave = true
 	win.cfg = Config{} // 테스트에서 사용자가 저장한 대상이나 실제 채팅 창을 건드리지 않는다
-	closeAllCalls, resetCalls, pinAllCalls, captureCalls := 0, 0, 0, 0
+	closeAllCalls, resetCalls, pinAllCalls, unpinAllCalls, captureCalls := 0, 0, 0, 0, 0
+	capturesPinned := false
 	win.SetCaptureActions(CaptureActions{
-		Capture:        func() { captureCalls++ },
-		PinAll:         func() int { pinAllCalls++; return 1 },
+		Capture: func() { captureCalls++ },
+		PinAll: func() int {
+			pinAllCalls++
+			capturesPinned = true
+			return len(currentItems)
+		},
+		UnpinAll: func() int {
+			unpinAllCalls++
+			if !capturesPinned {
+				return 0
+			}
+			capturesPinned = false
+			return len(currentItems)
+		},
+		PinCounts: func() (int, int) {
+			if capturesPinned {
+				return len(currentItems), len(currentItems)
+			}
+			return 0, len(currentItems)
+		},
 		CloseAll:       func() { closeAllCalls++ },
 		ResetNumbering: func() { resetCalls++ },
 	})
@@ -511,32 +530,63 @@ func TestAIChatWindowLifecycleAndVisualDump(t *testing.T) {
 		t.Fatalf("expected no-target error, got %q (%d) sending=%v", win.statusText, win.statusKind, win.sending)
 	}
 
-	// 캡션 버튼은 컨트롤러 동작을 호출한다.
+	// 캡션 버튼 Pin all은 열린 캡처 창과 AI Chat 창을 함께 고정한다.
 	win.onButton(hitPinAll)
-	if pinAllCalls != 1 || win.statusText != "Pinned 1 window on top" {
-		t.Fatalf("Pin all: calls=%d status=%q", pinAllCalls, win.statusText)
+	if pinAllCalls != 1 || !win.IsPinned() || !win.allWindowsPinned() || win.statusText != "Pinned 2 windows on top" {
+		t.Fatalf("Pin all: calls=%d pinned=%v allPinned=%v status=%q", pinAllCalls, win.IsPinned(), win.allWindowsPinned(), win.statusText)
 	}
+	if got := win.tooltipText(hitPinAll); got != "Unpin all windows (captures, clips & AI Chat)" {
+		t.Fatalf("Unpin all tooltip: %q", got)
+	}
+	// 다시 누르면 캡처 창과 AI Chat 창 고정을 모두 푼다.
+	win.onButton(hitPinAll)
+	if unpinAllCalls != 1 || win.IsPinned() || win.allWindowsPinned() || win.statusText != "Unpinned 2 windows" {
+		t.Fatalf("Unpin all: calls=%d pinned=%v allPinned=%v status=%q", unpinAllCalls, win.IsPinned(), win.allWindowsPinned(), win.statusText)
+	}
+	// 캡처만 고정되어 있고 AI Chat이 풀려 있으면 allWindowsPinned는 거짓이며, Pin all이 AI Chat까지 고정한다.
+	capturesPinned = true
+	if win.allWindowsPinned() {
+		t.Fatal("allWindowsPinned must be false when AI Chat itself is unpinned")
+	}
+	win.onButton(hitPinAll)
+	if pinAllCalls != 2 || !win.IsPinned() || !win.allWindowsPinned() {
+		t.Fatalf("Pin all must pin AI Chat too when only captures were pinned: calls=%d pinned=%v all=%v", pinAllCalls, win.IsPinned(), win.allWindowsPinned())
+	}
+	// AI Chat 단독 고정을 풀면 전체 고정 상태도 해제된다.
+	win.onButton(hitPin)
+	if win.IsPinned() || win.allWindowsPinned() {
+		t.Fatalf("unpinning AI Chat must clear allWindowsPinned: pinned=%v all=%v", win.IsPinned(), win.allWindowsPinned())
+	}
+	capturesPinned = false
+
 	win.onButton(hitCapture)
 	win.onButton(hitCloseAll)
 	win.onButton(hitReset)
 	if captureCalls != 1 || closeAllCalls != 1 || resetCalls != 1 {
 		t.Fatalf("caption actions: capture=%d closeAll=%d reset=%d", captureCalls, closeAllCalls, resetCalls)
 	}
-	// 영상 클립만 열려 있어도 Pin all은 클립 카드를 고정한다.
+	// 영상 클립만 열려 있어도 Pin all은 클립 카드와 AI Chat을 함께 고정한다.
 	currentItems = []Attachment{{ID: 3, Kind: "video", CapturedAt: ts, Width: 640, Height: 360}}
 	win.RefreshAttachments(true)
-	if got := win.tooltipText(hitPinAll); got != "Pin all captures and clips on top" {
+	if got := win.tooltipText(hitPinAll); got != "Pin all windows on top (captures, clips & AI Chat)" {
 		t.Fatalf("Pin all tooltip with only a clip: %q", got)
 	}
 	win.onButton(hitPinAll)
-	if pinAllCalls != 2 {
-		t.Fatalf("Pin all must pin video clips too (calls=%d)", pinAllCalls)
+	if pinAllCalls != 3 || !win.IsPinned() {
+		t.Fatalf("Pin all must pin video clips and AI Chat (calls=%d pinned=%v)", pinAllCalls, win.IsPinned())
 	}
+	// 열린 캡처가 없어도 Pin all은 AI Chat 자신의 고정/해제를 토글한다.
+	win.SetPinned(false)
+	capturesPinned = false
 	currentItems = nil
 	win.RefreshAttachments(true)
 	win.onButton(hitPinAll)
-	if pinAllCalls != 2 || win.tooltipText(hitPinAll) != "No open captures" {
-		t.Fatalf("Pin all must do nothing without captures (calls=%d)", pinAllCalls)
+	if !win.IsPinned() || !win.allWindowsPinned() || win.statusText != "Pinned 1 window on top" {
+		t.Fatalf("Pin all with 0 captures must pin AI Chat: pinned=%v all=%v status=%q", win.IsPinned(), win.allWindowsPinned(), win.statusText)
+	}
+	win.onButton(hitPinAll)
+	if win.IsPinned() || win.allWindowsPinned() || win.statusText != "Unpinned 1 window" {
+		t.Fatalf("Unpin all with 0 captures must unpin AI Chat: pinned=%v all=%v status=%q", win.IsPinned(), win.allWindowsPinned(), win.statusText)
 	}
 	win.onButton(hitCloseAll) // 캡처가 없으면 비활성
 	win.onButton(hitCapture)  // 캡처는 열린 창이 없어도 시작할 수 있다
@@ -598,6 +648,13 @@ func TestAIChatWindowLifecycleAndVisualDump(t *testing.T) {
 	win.sentFlash = true
 	win.setStatus(statusOK, "Sent to Claude · 3 attached", "")
 	redraw("aichat_sent.png")
+
+	// 전체 고정(캡처 + AI Chat 모두 고정) 상태: Pin all과 Pin 둘 다 파란색으로 표시된다.
+	capturesPinned = true
+	win.SetPinned(true)
+	win.sentFlash = false
+	win.setStatus(statusInfo, "Pinned 4 windows on top", "")
+	redraw("aichat_all_pinned.png")
 }
 
 func dumpHWNDToPNG(t *testing.T, hwnd uintptr, outPath string) {

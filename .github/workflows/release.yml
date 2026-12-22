@@ -45,9 +45,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $env:GOOS = "windows"
           $env:GOARCH = "amd64"
-          go build -trimpath -ldflags "-H=windowsgui -s -w" -o dist/MultiCaptureScreenShot-windows-amd64.exe .
-          $hash = (Get-FileHash dist/MultiCaptureScreenShot-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  MultiCaptureScreenShot-windows-amd64.exe" | Out-File -Encoding ascii dist/SHA256SUMS.txt
+          go build -trimpath -ldflags "-H=windowsgui -s -w" -o dist/CaptureAgent-windows-amd64.exe .
+          $hash = (Get-FileHash dist/CaptureAgent-windows-amd64.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  CaptureAgent-windows-amd64.exe" | Out-File -Encoding ascii dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -55,5 +55,5 @@ jobs:
           body_path: dist/RELEASE_NOTES.md
           generate_release_notes: true
           files: |
-            dist/MultiCaptureScreenShot-windows-amd64.exe
+            dist/CaptureAgent-windows-amd64.exe
             dist/SHA256SUMS.txt

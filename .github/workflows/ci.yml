@@ -30,12 +30,12 @@ jobs:
       - name: Run unit & lifecycle tests
         run: go test -count=1 -v ./...
 
-      - name: Build MultiCaptureScreenShot.exe
-        run: go build -ldflags "-H=windowsgui -s -w" -o dist/MultiCaptureScreenShot.exe .
+      - name: Build CaptureAgent.exe
+        run: go build -ldflags "-H=windowsgui -s -w" -o dist/CaptureAgent.exe .
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MultiCaptureScreenShot-windows-amd64
-          path: dist/MultiCaptureScreenShot.exe
+          name: CaptureAgent-windows-amd64
+          path: dist/CaptureAgent.exe
           retention-days: 14

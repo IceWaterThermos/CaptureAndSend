@@ -220,7 +220,7 @@ Safety checks:
 
 The editor shows Korean (and other IME) text being composed with an underline, like other chat apps, instead of highlighting it. `Ctrl + Z` right after typing with an IME removes the whole run of typed text; pressing it again brings it back.
 
-The caption bar also has **Capture** (starts `Win + Shift + A` selection), **Pin all** (pins every open screenshot window and video clip card on top and brings them forward, clip cards in front; minimized ones are restored — when everything is already pinned the button turns blue and becomes **Unpin all**), **Close all captures** (screenshots and video clips, cancelling a running recording) and **Reset numbering** buttons. The chosen target is stored in `%LOCALAPPDATA%\CaptureAgent\aichat_config.json`. After upgrading from a build with the CLI mode, choose the chat window once more.
+The caption bar also has **Capture** (starts `Win + Shift + A` selection), **Pin all** (pins every open screenshot window, video clip card, and the AI Chat window itself on top and brings them forward, with AI Chat in front; minimized captures are restored — when every window is already pinned the button turns blue and becomes **Unpin all**), **Close all captures** (screenshots and video clips, cancelling a running recording) and **Reset numbering** buttons. The chosen target is stored in `%LOCALAPPDATA%\CaptureAgent\aichat_config.json`. After upgrading from a build with the CLI mode, choose the chat window once more.
 
 ---
 

@@ -258,7 +258,7 @@ var (
 	procDwmExtendFrameIntoClientArea = modDwmapi.NewProc("DwmExtendFrameIntoClientArea")
 )
 
-const viewerClassName = "MultiCaptureScreenShotViewerClass"
+const viewerClassName = "CaptureAgentViewerClass"
 
 var (
 	viewerClassOnce sync.Once

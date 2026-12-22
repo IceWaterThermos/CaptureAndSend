@@ -138,7 +138,7 @@ var (
 var (
 	overlayClassOnce sync.Once
 	overlayClassErr  error
-	overlayClassName = "MultiCaptureScreenShotOverlayClass"
+	overlayClassName = "CaptureAgentOverlayClass"
 
 	overlayMu     sync.Mutex
 	activeOverlay *overlaySession
@@ -269,7 +269,7 @@ func Start(opts Options) error {
 
 	hInstance, _, _ := procGetModuleHandleW.Call(0)
 	clsPtr, _ := syscall.UTF16PtrFromString(overlayClassName)
-	titlePtr, _ := syscall.UTF16PtrFromString("MultiCaptureScreenShot Overlay")
+	titlePtr, _ := syscall.UTF16PtrFromString("CaptureAgent Overlay")
 
 	overlayMu.Lock()
 	activeOverlay = s
