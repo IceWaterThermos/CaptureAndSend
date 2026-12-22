@@ -4,8 +4,10 @@ All notable changes to **MultiCaptureScreenShot** will be documented in this fil
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### Added
-- macOS preview (stage 1, macOS 14 or later): a menu bar app with `⌘⇧A` region capture on one display, floating capture windows (pin, copy, reset (`↻1`), aspect-ratio resize) and the same refresh-folder saving under `~/Pictures/CaptureAgent`. `build/macos/build.sh` builds `dist/CaptureAgent.app`.
+- macOS preview (stage 1, macOS 14 or later): a menu bar app with `⌘⇧A` region capture on one display, floating capture windows (pin, copy, reset (`↻1`), aspect-ratio resize) and the same refresh-folder saving under `~/Pictures/CaptureAgent`. `build/macos/build.sh` builds `dist/CaptureAgent.app`; the release download is Windows only.
 - Captures and clips are saved automatically, one folder per refresh (app start or **Reset numbering**) under `Pictures\CaptureAgent`, as `01.png`, `02.mp4`, … Screenshots include their annotations and are rewritten after each change. Folders are deleted at start and on reset 7 days after their last use (last save or end of the refresh; only CaptureAgent's own files). New tray item **Open Captures Folder**. The folder and the number of days (`0` = never delete) can be changed in `%LOCALAPPDATA%\CaptureAgent\storage_config.json`, opened with the new tray item **Open Settings File** (changes apply after a restart).
 - AI Chat target menu listing open Antigravity / Claude / Codex windows by title, a click-to-pick input box for each app, and an attachment-order line in the pasted message.
 - Green / amber / red dot on the AI Chat target button (and in the target menu) showing whether the app's input box is set (amber: only the spot is saved and the focus can't be checked).
