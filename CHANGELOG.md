@@ -6,10 +6,12 @@ All notable changes to **CaptureAgent** will be documented in this file.
 
 ### Added
 - macOS: drawing tools on capture windows — numbered rectangles, ellipses and arrows, five colors, three stroke widths, undo/redo, undoable **Clear all**, `Shift` constraints and the **⋮** menu on narrow windows, with the same keys as on Windows (`⌘Z`, `⇧⌘Z` / `⌘Y`). Copies and saved captures include the marks, and the last color and stroke width are remembered.
+- macOS: region video clips. A **Screenshot / Video** bar at the top of the selection overlay (`S` / `V`) and **Record Region Video (15s)** in the menu record a region for up to 15 seconds as an H.264 MP4, with a red frame around the region and a bar with a **Stop** button. The clip opens as a card (pin, play, close) and is saved in the same refresh folder as the captures.
 - macOS: **Open at Login** in the menu bar menu. If macOS needs your approval first, the menu says so and opens System Settings.
 
 ### Changed
 - Long arrows on large captures are drawn much faster, so dragging one stays smooth. The drawn pixels are unchanged.
+- macOS: capture windows are now set to appear on the screen of a full-screen app when you capture over it.
 - AI Chat: the lines CaptureAgent adds to a sent message are now in English like the rest of the app, e.g. `[Attachment order] image 1 = #1 (marks 1-2), video 1 = #2 (6.4s)`.
 
 ### Fixed

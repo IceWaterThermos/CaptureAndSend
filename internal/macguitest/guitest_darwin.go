@@ -273,11 +273,20 @@ const (
 
 // Key는 키를 눌렀다 떼는 이벤트를 창 num에 보낸다. chars는 그 키가 내는 글자다(보조 키를 무시한 글자).
 func Key(num int, keyCode int, chars string, mods Modifier) bool {
+	return sendKey(num, keyCode, chars, mods, 0)
+}
+
+// RepeatKey는 키를 누르고 있을 때 오는 반복 입력을 창 num에 보낸다.
+func RepeatKey(num int, keyCode int, chars string, mods Modifier) bool {
+	return sendKey(num, keyCode, chars, mods, 1)
+}
+
+func sendKey(num int, keyCode int, chars string, mods Modifier, repeat C.int) bool {
 	ok := false
 	OnMain(func() {
 		cs := C.CString(chars)
 		defer C.free(unsafe.Pointer(cs))
-		ok = C.mgtKey(C.int(num), C.int(keyCode), cs, C.int(mods)) != 0
+		ok = C.mgtKey(C.int(num), C.int(keyCode), cs, C.int(mods), repeat) != 0
 	})
 	return ok
 }

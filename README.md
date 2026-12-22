@@ -230,7 +230,7 @@ The caption bar also has **Capture** (starts `Win + Shift + A` selection), **Pin
 flowchart LR
     HK["Win + Shift + A / Cmd+Shift+A<br/>(Global Hotkey / Hook)"] --> OV["Dimmed Selection Overlay<br/>(Screenshot / Video Bar)"]
     OV -->|"Screenshot"| MGR["Floating Capture Viewers<br/>(#1, #2, ... · Pin · Annotate)"]
-    OV -->|"Video (Windows, <=15s)"| REC["Region Recorder<br/>(Media Foundation H.264 MP4)"]
+    OV -->|"Video (<=15s)"| REC["Region Recorder<br/>(Media Foundation / AVFoundation<br/>H.264 MP4)"]
     MGR --> STORE["Capture Store<br/>(Dated Refresh Folders)"]
     REC --> STORE
     MGR --> AI["AI Chat Composer<br/>(Windows · #N - K Notes)"]
@@ -281,12 +281,14 @@ Diagnostic logs are stored at `%LOCALAPPDATA%\CaptureAgent\captureagent.log`.
 The macOS version runs as a menu bar app on **macOS 14 Sonoma or later**. It has no Dock icon; everything starts from the menu bar icon or the hotkey.
 
 - **`⌘⇧A`** (Command + Shift + A) or **Capture Region** in the menu bar menu freezes the screen. Drag a region on one display; `Esc` or a right-click cancels.
+- To record a clip of up to 15 seconds instead, click **Video** in the bar at the top of the screen (or press `V`) before dragging, or choose **Record Region Video (15s)** in the menu. A red frame outlines the region while it records; to finish early, click **Stop** on the small bar next to it, press `Esc` after clicking the bar, or choose **Stop Video Recording** in the menu. The frame, the bar and CaptureAgent's other windows are left out of the clip.
+- A finished clip is saved as `02.mp4` and so on in the same folder as the captures, and opens as a card. Drag the card's caption to move it, click `▶` or double-click the card to play it, and pin it on top like a capture window. Closing the card (`×`, or `Esc` / `⌘W` after clicking it) keeps the file. Clips have no sound and don't show the pointer. On a Retina display, a region with more pixels than about 4096 × 2304 (9.4 million) is recorded at half resolution.
 - Each capture opens in its own floating window. Drag the caption bar to move it, drag an edge or corner to resize it (the aspect ratio is kept), and double-click the caption bar to go back to the starting size. The pin button keeps it on top, `⌘C` copies it, `⌘W` closes it, and the reset (`↻1`) button — **Reset Numbering** in the menu — closes every capture and starts a new folder.
 - Every capture window has the same drawing tools as on Windows: numbered rectangles (`R` / `1`), ellipses (`O` / `E` / `2`) and arrows (`A` / `3`), five colors and three stroke widths. Hold `Shift` for squares, circles and 45° arrows; press `Esc` or right-click to cancel the current drag. `⌘Z` undoes, `⇧⌘Z` or `⌘Y` redoes, and the trash button clears every mark (`⌘Z` brings them back). Narrow windows fold the colors, stroke widths and tools into the **⋮** menu. Copies and saved captures include the marks, and new captures start with the last color and stroke width you picked.
 - **Open at Login** in the menu bar menu starts CaptureAgent when you sign in. If macOS wants you to allow it first, the menu says so, and choosing the item opens the login items page of System Settings. Move the app to where you want to keep it (such as **Applications**) before turning this on.
-- Captures are saved like on Windows, as `~/Pictures/CaptureAgent/<YYYYMMDD_HHMMSS>/01.png`, `02.png`, … The settings file is `~/Library/Application Support/CaptureAgent/storage_config.json` with the same keys; `folder` also accepts `~/…` and `$NAME` (an app opened from Finder only gets variables such as `HOME` and `USER`, not the ones set in your shell profile). The top of a disk (such as `/Volumes/Backup`) and, on the startup disk, the folders right under it (such as `/Users`) can't be used; a folder inside another disk (such as `/Volumes/Backup/Captures`) is fine. When an old refresh folder is deleted, the `.DS_Store` and `._01.png`-style files that Finder leaves next to the captures go with it.
+- Captures and clips are saved like on Windows, as `~/Pictures/CaptureAgent/<YYYYMMDD_HHMMSS>/01.png`, `02.mp4`, … The settings file is `~/Library/Application Support/CaptureAgent/storage_config.json` with the same keys; `folder` also accepts `~/…` and `$NAME` (an app opened from Finder only gets variables such as `HOME` and `USER`, not the ones set in your shell profile). The top of a disk (such as `/Volumes/Backup`) and, on the startup disk, the folders right under it (such as `/Users`) can't be used; a folder inside another disk (such as `/Volumes/Backup/Captures`) is fine. When an old refresh folder is deleted, the `.DS_Store` and `._01.png`-style files that Finder leaves next to the captures go with it.
 - While CaptureAgent runs, `⌘⇧A` is taken from other apps that use the same shortcut (such as **Go → Applications** in Finder).
-- Not on macOS yet: video recording and AI Chat.
+- Not on macOS yet: AI Chat.
 
 ### Building and Testing on macOS
 
@@ -313,7 +315,7 @@ You can also mirror diagnostic logs to stderr by running `dist/CaptureAgent.app/
 
 ### Screen Recording Permission
 
-The first capture asks for permission to record the screen. Turn on **CaptureAgent** in **System Settings → Privacy & Security → Screen & System Audio Recording** (**Screen Recording** on macOS 14), then quit CaptureAgent from the menu bar icon and open it again.
+The first capture or recording asks for permission to record the screen. Turn on **CaptureAgent** in **System Settings → Privacy & Security → Screen & System Audio Recording** (**Screen Recording** on macOS 14), then quit CaptureAgent from the menu bar icon and open it again.
 
 An ad-hoc signed build gets a new signature every time it is rebuilt, so macOS may ask for the permission again after a rebuild. Signing every build with the same identity keeps it.
 
@@ -329,7 +331,7 @@ Diagnostic logs are stored at `~/Library/Logs/CaptureAgent/captureagent.log`.
 CaptureAndSend/
 ├── main.go                          # Windows app lifecycle, single-instance lock, controller wiring
 ├── main_test.go                     # Windows controller and capture-exclusion tests
-├── main_darwin.go                   # macOS app lifecycle and wiring (menu bar app, capture, capture windows)
+├── main_darwin.go                   # macOS app lifecycle and wiring (menu bar app, capture, capture windows, recording)
 ├── main_darwin_test.go              # macOS quit-on-signal and single-instance tests
 ├── main_gui_darwin_test.go          # macOS GUI tests for the whole app flow (build tag guitest)
 ├── messages.go                      # Tooltip and settings-error notification text shared by both platforms
@@ -381,8 +383,8 @@ CaptureAndSend/
     │   ├── frame_windows.go         # Red frame around the region being recorded
     │   ├── pinbutton_windows.go     # Clip card pin button, button tooltips, Pin all
     │   ├── mp4_windows.go           # Media Foundation H.264 MP4 writer
-    │   ├── timeline.go              # Wall-clock frame timing and encode size limit
-    │   ├── files.go                 # Temporary recording file names and cleanup
+    │   ├── timeline.go              # Wall-clock frame timing, length and encode size limits (used by both platforms)
+    │   ├── files.go                 # Temporary recording file names and cleanup (used by both platforms)
     │   └── *_test.go                # Timeline, archive, file, recording frame and lifecycle tests
     ├── capstore/
     │   ├── store.go                 # Refresh folders, delayed image saves, clip import, cleanup
@@ -403,15 +405,28 @@ CaptureAndSend/
     │   └── app_gui_darwin_test.go   # GUI tests for the menu bar icon, menu, login item, hotkey and quit (build tag guitest)
     ├── maccapture/
     │   ├── capture_darwin.go        # Freeze-and-select session, permission check, callbacks
+    │   ├── modebar_darwin.go        # Screenshot / Video bar: layout, keys, hint text, recording region
     │   ├── shot_darwin.go           # Captured image (Shot): pixels, scale and screen position
     │   ├── overlay_darwin.{h,m}     # ScreenCaptureKit screen freeze, dimmed selection overlay per display
     │   ├── geometry_darwin.go       # Selection clamping, point/pixel conversion, size badge
     │   ├── cursor_darwin.go         # Neon-green crosshair cursor (1x and 2x)
     │   ├── guitest_hook_darwin.go   # GUI-test-only start that uses test images instead of the frozen screen
-    │   ├── maccapture_darwin_test.go # Selection, conversion and badge placement tests
-    │   └── overlay_gui_darwin_test.go # GUI tests for the overlay: drag, cancel, clamping (build tag guitest)
+    │   ├── *_darwin_test.go         # Selection, conversion, badge placement and mode bar tests
+    │   ├── overlay_gui_darwin_test.go # GUI tests for the overlay: drag, cancel, clamping (build tag guitest)
+    │   └── modebar_gui_darwin_test.go # GUI tests for the Screenshot / Video bar (build tag guitest)
     ├── macguitest/
     │   └── guitest_darwin.{go,h,m}  # Shared helpers for the macOS GUI tests: run loop, events, snapshots
+    ├── macrecorder/
+    │   ├── manager_darwin.go        # Starting, stopping and cancelling a recording, moving clips to the refresh folder
+    │   ├── engine_darwin.{go,h,m}   # ScreenCaptureKit frames to H.264 MP4 (AVAssetWriter) at a steady 15 fps
+    │   ├── hud_darwin.{go,h,m}      # Recording bar with the Stop button, red frame around the region
+    │   ├── card_darwin.{go,h,m}     # Clip card window: first frame, pin, play, close, tooltips
+    │   ├── clip_darwin.go           # Finished clip (Clip) and its temporary file
+    │   ├── common_darwin.{go,h,m}   # Screen coordinates shared by the recording windows
+    │   ├── appkit_darwin.h          # Coordinate and color helpers for the Objective-C files
+    │   ├── *_hook_darwin.go         # GUI-test-only frames in place of the screen, reading videos back, window details
+    │   ├── *_darwin_test.go         # Size, bit rate, placement, text and drawing tests
+    │   └── *_gui_darwin_test.go     # GUI tests for the engine, bar, frame, card and whole recordings (build tag guitest)
     ├── macviewer/
     │   ├── manager_darwin.go        # Numbering, opening and closing capture windows, PNG export
     │   ├── window_darwin.{go,h,m}   # Floating capture window, caption buttons, move/resize, copy, tooltips

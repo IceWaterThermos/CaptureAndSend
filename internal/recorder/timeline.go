@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+const (
+	// MaxDuration은 녹화 한 번의 최대 길이다.
+	MaxDuration = 15 * time.Second
+	// DefaultFPS는 1초에 찍는 화면 수다.
+	DefaultFPS = 15
+)
+
 // maxEncodeMacroblocks는 H.264 인코더에 요청하는 프레임의 최대 크기이며, 16x16 매크로블록 수로 잰다.
 // 36864는 H.264 Level 5.1의 MaxFS 한계(4096x2304 = 256x144 매크로블록)이고, Microsoft H.264
 // 인코더 MFT가 지원하는 가장 높은 레벨이다. DefaultFPS에서는 매크로블록 속도(552960/s)도
@@ -13,6 +20,19 @@ const maxEncodeMacroblocks = 36864
 
 // ErrRegionTooLarge는 영역을 H.264로 인코딩할 수 없을 때 돌려준다.
 var ErrRegionTooLarge = errors.New("Recording area is too large. Select a smaller region.")
+
+// EvenDimensions는 너비와 높이를 H.264가 요구하는 2 이상의 짝수로 내린다.
+func EvenDimensions(w, h int32) (int32, int32) {
+	ew := w &^ 1
+	eh := h &^ 1
+	if ew < 2 {
+		ew = 2
+	}
+	if eh < 2 {
+		eh = 2
+	}
+	return ew, eh
+}
 
 // CheckEncodeSize는 인코더 한계를 넘는 프레임 크기(이미 짝수로 맞춘 값)를 거절한다.
 func CheckEncodeSize(ew, eh int32) error {

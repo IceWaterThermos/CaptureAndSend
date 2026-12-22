@@ -589,6 +589,8 @@ int mvCreateWindow(uintptr_t handle, const uint8_t *rgba, int pixW, int pixH, MV
 		panel.hasShadow = YES;
 		panel.level = NSNormalWindowLevel;
 		panel.movableByWindowBackground = NO;
+		// 전체 화면 앱을 캡처한 뒤에도 그 화면에 캡처 창이 뜬다. 툴팁과 스타일 메뉴도 같다.
+		panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
 		panel.delegate = sharedDelegate();
 
 		MVView *view = [[MVView alloc] initWithFrame:NSMakeRect(0, 0, cf.size.width, cf.size.height)
@@ -741,6 +743,7 @@ static void ensureTooltip(void) {
 	gTipPanel.opaque = NO;
 	gTipPanel.backgroundColor = [NSColor clearColor];
 	gTipPanel.hasShadow = YES;
+	gTipPanel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
 	// 고정한 캡처 창(NSFloatingWindowLevel)보다 위에 뜬다.
 	gTipPanel.level = NSPopUpMenuWindowLevel;
 
@@ -825,6 +828,7 @@ int mvOpenMenu(uintptr_t handle, MVRect frame) {
 		menu.opaque = NO;
 		menu.backgroundColor = [NSColor clearColor];
 		menu.hasShadow = YES;
+		menu.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
 
 		MVMenuView *view = [[MVMenuView alloc] initWithFrame:NSMakeRect(0, 0, cf.size.width, cf.size.height)];
 		view.handle = handle;

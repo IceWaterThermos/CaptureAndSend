@@ -30,6 +30,7 @@ func TestMenuItemsIdle(t *testing.T) {
 		{Title: "CaptureAgent — Ready (⌘⇧A)"},
 		sep,
 		{Title: "Capture Region", Cmd: CmdCapture, Enabled: true, KeyEquivalent: "a", Shift: true},
+		{Title: "Record Region Video (15s)", Cmd: CmdRecordVideo, Enabled: true},
 		{Title: "Open Captures Folder", Cmd: CmdOpenFolder, Enabled: true},
 		{Title: "Open Settings File", Cmd: CmdOpenConfig, Enabled: true},
 		sep,
@@ -81,6 +82,24 @@ func TestMenuItemsResetAfterNumbersUsed(t *testing.T) {
 	reset := findItem(t, items, CmdResetNumber)
 	if reset.Title != "Reset Numbering (Close All, Next #1)" || !reset.Enabled {
 		t.Errorf("reset = %+v", reset)
+	}
+}
+
+// 녹화하는 동안 녹화 항목은 같은 자리에서 녹화를 멈추는 항목이 된다.
+func TestMenuItemsWhileRecording(t *testing.T) {
+	idle := MenuItems(MenuState{NextNumber: 2, HotkeyRegistered: true})
+	recording := MenuItems(MenuState{NextNumber: 2, HotkeyRegistered: true, Recording: true})
+	if len(idle) != len(recording) {
+		t.Fatalf("menu has %d items while recording, want %d", len(recording), len(idle))
+	}
+	for i := range idle {
+		want := idle[i]
+		if want.Cmd == CmdRecordVideo {
+			want.Title = "Stop Video Recording"
+		}
+		if recording[i] != want {
+			t.Errorf("item %d while recording = %+v, want %+v", i, recording[i], want)
+		}
 	}
 }
 

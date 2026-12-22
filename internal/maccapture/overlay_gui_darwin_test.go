@@ -46,34 +46,51 @@ func patternFrames(screens []macguitest.Screen) []*image.RGBA {
 	return frames
 }
 
-// recorder는 Options의 세 콜백이 몇 번, 무엇으로 불렸는지 모은다. 콜백은 메인 스레드에서 불린다.
-type recorder struct {
+// callbackLog는 Options의 네 콜백이 몇 번, 무엇으로 불렸는지 모은다. 콜백은 메인 스레드에서 불린다.
+type callbackLog struct {
 	shots   chan *Shot
+	regions chan Region
 	cancels chan struct{}
 	errs    chan error
-	lastErr error // waitOne이 받은 오류
+	lastErr error  // waitOne이 받은 오류
+	region  Region // waitOne이 받은 녹화 영역
+
+	windowsAtRegion int // OnRegion이 불렸을 때 떠 있던 오버레이 창의 수
 }
 
-func newRecorder() *recorder {
-	return &recorder{shots: make(chan *Shot, 4), cancels: make(chan struct{}, 4), errs: make(chan error, 4)}
+func newCallbackLog() *callbackLog {
+	return &callbackLog{shots: make(chan *Shot, 4), regions: make(chan Region, 4), cancels: make(chan struct{}, 4), errs: make(chan error, 4)}
 }
 
-func (r *recorder) options() Options {
+func (r *callbackLog) options() Options {
 	return Options{
 		OnCaptured: func(s *Shot) { r.shots <- s },
-		OnCancel:   func() { r.cancels <- struct{}{} },
-		OnError:    func(err error) { r.errs <- err },
+		OnRegion: func(g Region) {
+			r.windowsAtRegion = len(macguitest.VisibleWindows(overlayClass))
+			r.regions <- g
+		},
+		OnCancel: func() { r.cancels <- struct{}{} },
+		OnError:  func(err error) { r.errs <- err },
 	}
 }
 
+// pending은 불렸지만 waitOne이 아직 받지 않은 콜백의 수다.
+func (r *callbackLog) pending() int {
+	return len(r.shots) + len(r.regions) + len(r.cancels) + len(r.errs)
+}
+
 // waitOne은 콜백 하나가 불릴 때까지 기다린 뒤, 다른 콜백이 더 불리지 않았는지 확인한다.
-func (r *recorder) waitOne(t *testing.T, want string) *Shot {
+func (r *callbackLog) waitOne(t *testing.T, want string) *Shot {
 	t.Helper()
 	var shot *Shot
 	select {
 	case shot = <-r.shots:
 		if want != "captured" {
 			t.Fatalf("OnCaptured was called, want %s", want)
+		}
+	case r.region = <-r.regions:
+		if want != "region" {
+			t.Fatalf("OnRegion(%+v) was called, want %s", r.region, want)
 		}
 	case <-r.cancels:
 		if want != "cancel" {
@@ -87,14 +104,19 @@ func (r *recorder) waitOne(t *testing.T, want string) *Shot {
 		t.Fatalf("no callback within 3s, want %s", want)
 	}
 	macguitest.Settle(100 * time.Millisecond)
-	if n := len(r.shots) + len(r.cancels) + len(r.errs); n != 0 {
+	if n := r.pending(); n != 0 {
 		t.Fatalf("%d more callbacks after %s; each Start must end with exactly one", n, want)
 	}
 	return shot
 }
 
 // openOverlay는 pattern 그림으로 오버레이를 띄우고 화면마다 하나씩 뜬 오버레이 창을 화면 순서로 돌려준다.
-func openOverlay(t *testing.T, rec *recorder) ([]macguitest.Screen, []*image.RGBA, []macguitest.Window) {
+func openOverlay(t *testing.T, rec *callbackLog) ([]macguitest.Screen, []*image.RGBA, []macguitest.Window) {
+	t.Helper()
+	return openOverlayWith(t, rec.options())
+}
+
+func openOverlayWith(t *testing.T, opts Options) ([]macguitest.Screen, []*image.RGBA, []macguitest.Window) {
 	t.Helper()
 	screens := macguitest.Screens()
 	if len(screens) == 0 {
@@ -103,7 +125,7 @@ func openOverlay(t *testing.T, rec *recorder) ([]macguitest.Screen, []*image.RGB
 	frames := patternFrames(screens)
 	var err error
 	macguitest.OnMain(func() {
-		err = startWithFrames(rec.options(), frames)
+		err = startWithFrames(opts, frames)
 	})
 	if err != nil {
 		t.Fatalf("startWithFrames: %v", err)
@@ -147,8 +169,19 @@ func waitOverlaysClosed(t *testing.T) {
 	}
 }
 
+// checkFocusReturn은 오버레이를 닫을 때 이전 앱을 앞으로 가져오게 했는지 본다. 캡처 창이 이어서 열리는 스크린샷에서는
+// 가져오지 않는다.
+func checkFocusReturn(t *testing.T, want bool) {
+	t.Helper()
+	var got bool
+	macguitest.OnMain(func() { got = gtRestoredFocus() })
+	if got != want {
+		t.Errorf("the overlay brought the previous app back = %v, want %v", got, want)
+	}
+}
+
 func TestGUIOverlayCoversEveryScreen(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	screens, _, wins := openOverlay(t, rec)
 	for i, w := range wins {
 		if w.Level != macguitest.LevelScreenSaver {
@@ -161,6 +194,7 @@ func TestGUIOverlayCoversEveryScreen(t *testing.T) {
 	}
 	macguitest.OnMain(CancelActive)
 	rec.waitOne(t, "cancel")
+	checkFocusReturn(t, true)
 	waitOverlaysClosed(t)
 }
 
@@ -175,7 +209,7 @@ func keyWindows(wins []macguitest.Window) []int {
 }
 
 func TestGUIOverlayDragCapturesSelection(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	screens, frames, wins := openOverlay(t, rec)
 	s, frame, win := screens[0], frames[0], wins[0]
 
@@ -202,6 +236,7 @@ func TestGUIOverlayDragCapturesSelection(t *testing.T) {
 
 	macguitest.Mouse(win.Number, macguitest.LeftUp, x1, y1, 1, 0)
 	shot := rec.waitOne(t, "captured")
+	checkFocusReturn(t, false)
 	waitOverlaysClosed(t)
 
 	pw, ph := frame.Bounds().Dx(), frame.Bounds().Dy()
@@ -306,7 +341,7 @@ func absDiff(a, b uint8) int {
 }
 
 func TestGUIOverlayEscapeCancels(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	_, _, wins := openOverlay(t, rec)
 	if !macguitest.Key(wins[0].Number, macguitest.KeyEscape, "\x1b", 0) {
 		t.Fatal("key event failed")
@@ -316,14 +351,14 @@ func TestGUIOverlayEscapeCancels(t *testing.T) {
 }
 
 func TestGUIOverlayOtherKeysDoNothing(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	_, _, wins := openOverlay(t, rec)
 	if !macguitest.Key(wins[0].Number, macguitest.KeyA, "a", 0) ||
 		!macguitest.Key(wins[0].Number, macguitest.KeyC, "c", macguitest.Command) {
 		t.Fatal("key event failed")
 	}
 	macguitest.Settle(150 * time.Millisecond)
-	if n := len(rec.shots) + len(rec.cancels) + len(rec.errs); n != 0 {
+	if n := rec.pending(); n != 0 {
 		t.Fatalf("%d callbacks after keys other than Esc, want none", n)
 	}
 	if len(macguitest.VisibleWindows(overlayClass)) != len(wins) {
@@ -334,7 +369,7 @@ func TestGUIOverlayOtherKeysDoNothing(t *testing.T) {
 }
 
 func TestGUIOverlayRightClickCancels(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	_, _, wins := openOverlay(t, rec)
 	macguitest.Mouse(wins[0].Number, macguitest.RightDown, 200, 200, 1, 0)
 	macguitest.Mouse(wins[0].Number, macguitest.RightUp, 200, 200, 1, 0)
@@ -343,7 +378,7 @@ func TestGUIOverlayRightClickCancels(t *testing.T) {
 }
 
 func TestGUIOverlayTinySelectionCancels(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	_, _, wins := openOverlay(t, rec)
 	if !macguitest.Drag(wins[0].Number, 300, 300, 302, 302, 2) {
 		t.Fatal("drag failed")
@@ -353,7 +388,7 @@ func TestGUIOverlayTinySelectionCancels(t *testing.T) {
 }
 
 func TestGUIOverlayClickWithoutDragCancels(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	_, _, wins := openOverlay(t, rec)
 	if !macguitest.Click(wins[0].Number, 300, 300, 1) {
 		t.Fatal("click failed")
@@ -363,7 +398,7 @@ func TestGUIOverlayClickWithoutDragCancels(t *testing.T) {
 }
 
 func TestGUIOverlayDragPastTheEdgeIsClamped(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	screens, _, wins := openOverlay(t, rec)
 	s := screens[0]
 	// 화면 오른쪽 아래 바깥까지 끌어도 선택은 화면 안으로 잘린다.
@@ -379,7 +414,7 @@ func TestGUIOverlayDragPastTheEdgeIsClamped(t *testing.T) {
 }
 
 func TestGUIOverlaySecondStartIsRejected(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	screens, _, _ := openOverlay(t, rec)
 	var err error
 	macguitest.OnMain(func() {
@@ -399,7 +434,7 @@ func TestGUIOverlaySecondStartIsRejected(t *testing.T) {
 // 끝난 캡처의 콜백이 늦게 와도 무시되고, 그 뒤에 연 캡처를 끝내지 않는다. macOS는 닫은 창에 보낸 이벤트를 뷰로
 // 보내지 않으므로, 늦은 콜백은 Objective-C가 부르는 콜백을 직접 불러 넣는다.
 func TestGUIOverlayIgnoresLateCallbacks(t *testing.T) {
-	first := newRecorder()
+	first := newCallbackLog()
 	openOverlay(t, first)
 	gen := activeGen()
 	if gen == 0 {
@@ -409,7 +444,7 @@ func TestGUIOverlayIgnoresLateCallbacks(t *testing.T) {
 	first.waitOne(t, "cancel")
 	waitOverlaysClosed(t)
 
-	second := newRecorder()
+	second := newCallbackLog()
 	screens, _, _ := openOverlay(t, second)
 	var freezeShows bool
 	macguitest.OnMain(func() { freezeShows = gtLateCallbacks(gen) })
@@ -417,10 +452,10 @@ func TestGUIOverlayIgnoresLateCallbacks(t *testing.T) {
 		t.Error("the finished session's freeze callback asked to show the overlay again")
 	}
 	macguitest.Settle(150 * time.Millisecond)
-	if n := len(first.shots) + len(first.cancels) + len(first.errs); n != 0 {
+	if n := first.pending(); n != 0 {
 		t.Errorf("%d callbacks reached the finished session, want none", n)
 	}
-	if n := len(second.shots) + len(second.cancels) + len(second.errs); n != 0 {
+	if n := second.pending(); n != 0 {
 		t.Errorf("%d callbacks reached the open session from the finished session's callbacks, want none", n)
 	}
 	if got := activeGen(); got == 0 || got == gen {
@@ -433,7 +468,7 @@ func TestGUIOverlayIgnoresLateCallbacks(t *testing.T) {
 
 // wantFreezeError는 화면 얼리기가 실패한 캡처가 OnError를 한 번 부르고, 오버레이 없이 끝나 다음 캡처를 막지 않는지
 // 본다. 문구는 알림 본문에 그대로 보이므로 패키지 이름이 없어야 한다.
-func wantFreezeError(t *testing.T, rec *recorder, reason string) {
+func wantFreezeError(t *testing.T, rec *callbackLog, reason string) {
 	t.Helper()
 	rec.waitOne(t, "error")
 	if msg := rec.lastErr.Error(); !strings.HasPrefix(msg, "failed to capture the screen: ") ||
@@ -441,7 +476,7 @@ func wantFreezeError(t *testing.T, rec *recorder, reason string) {
 		t.Errorf("OnError(%q), want \"failed to capture the screen: …%s…\" without the package name", msg, reason)
 	}
 	waitOverlaysClosed(t)
-	next := newRecorder()
+	next := newCallbackLog()
 	openOverlay(t, next)
 	macguitest.OnMain(CancelActive)
 	next.waitOne(t, "cancel")
@@ -449,7 +484,7 @@ func wantFreezeError(t *testing.T, rec *recorder, reason string) {
 }
 
 func TestGUIFreezeFailureReportsError(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	var err error
 	macguitest.OnMain(func() { err = startWithFrames(rec.options(), nil) })
 	if err != nil {
@@ -460,7 +495,7 @@ func TestGUIFreezeFailureReportsError(t *testing.T) {
 
 // macOS가 화면 그림을 돌려주지 않아도 시간 제한 뒤에 실패로 끝나, 앱을 다시 켜지 않고 다시 찍을 수 있다.
 func TestGUIFreezeWithoutReplyTimesOut(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	var err error
 	macguitest.OnMain(func() { err = startTestFreeze(rec.options(), nil, 200*time.Millisecond, true) })
 	if err != nil {
@@ -474,7 +509,7 @@ func TestGUIFreezeWithoutReplyTimesOut(t *testing.T) {
 
 // 오버레이가 뜬 뒤에 지나간 시간 제한은 아무 일도 하지 않는다. 세션만 끝나고 창이 남으면 사용자가 닫을 수 없다.
 func TestGUIFreezeTimeoutLeavesOpenOverlayAlone(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	screens := macguitest.Screens()
 	var err error
 	macguitest.OnMain(func() { err = startTestFreeze(rec.options(), patternFrames(screens), 300*time.Millisecond, false) })
@@ -483,7 +518,7 @@ func TestGUIFreezeTimeoutLeavesOpenOverlayAlone(t *testing.T) {
 	}
 	t.Cleanup(func() { macguitest.OnMain(CancelActive) })
 	macguitest.Settle(700 * time.Millisecond)
-	if n := len(rec.shots) + len(rec.cancels) + len(rec.errs); n != 0 {
+	if n := rec.pending(); n != 0 {
 		t.Fatalf("%d callbacks after the freeze timeout passed with the overlay open, want none", n)
 	}
 	wins := macguitest.VisibleWindows(overlayClass)
@@ -499,7 +534,7 @@ func TestGUIFreezeTimeoutLeavesOpenOverlayAlone(t *testing.T) {
 
 // 화면을 얼리는 도중에 취소하면 오버레이가 뜨지 않는다.
 func TestGUICancelWhileFreezingShowsNoOverlay(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	frames := patternFrames(macguitest.Screens())
 	var err error
 	macguitest.OnMain(func() {
@@ -519,7 +554,7 @@ func TestGUICancelWhileFreezingShowsNoOverlay(t *testing.T) {
 
 // 오버레이가 열린 동안 화면 구성이 바뀌면 취소하고, 구성이 같은 알림(Dock 크기 변경 등)은 무시한다.
 func TestGUIOverlayCancelsWhenDisplaysChange(t *testing.T) {
-	rec := newRecorder()
+	rec := newCallbackLog()
 	_, _, wins := openOverlay(t, rec)
 	macguitest.OnMain(func() { gtScreensChanged(false) })
 	macguitest.Settle(100 * time.Millisecond)
@@ -534,7 +569,7 @@ func TestGUIOverlayCancelsWhenDisplaysChange(t *testing.T) {
 // 연달아 여는 캡처마다 새 오버레이가 뜨고 결과도 따로 온다.
 func TestGUIOverlayCanOpenAgain(t *testing.T) {
 	for i := 0; i < 3; i++ {
-		rec := newRecorder()
+		rec := newCallbackLog()
 		_, _, wins := openOverlay(t, rec)
 		if !macguitest.Drag(wins[0].Number, 50, 60, 250, 200, 2) {
 			t.Fatalf("round %d: drag failed", i)

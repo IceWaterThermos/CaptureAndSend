@@ -9,6 +9,10 @@ package macviewer
 static uintptr_t gtCurrentCursor(void) {
 	return (uintptr_t)(__bridge void *)[NSCursor currentCursor];
 }
+
+static int gtWindowJoinsFullScreen(int num) {
+	return ([NSApp windowWithWindowNumber:num].collectionBehavior & NSWindowCollectionBehaviorFullScreenAuxiliary) != 0;
+}
 */
 import "C"
 
@@ -20,6 +24,11 @@ func init() {
 // gtCursor는 이 앱이 마지막으로 정한 커서(NSCursor *)다. 메인 스레드에서 부른다.
 func gtCursor() uintptr {
 	return uintptr(C.gtCurrentCursor())
+}
+
+// gtJoinsFullScreen은 번호가 num인 창이 전체 화면 앱 위에도 함께 보이는 설정인지 알려 준다. 메인 스레드에서 부른다.
+func gtJoinsFullScreen(num int) bool {
+	return C.gtWindowJoinsFullScreen(C.int(num)) != 0
 }
 
 // gtLateInput은 창 handle에 대해 Objective-C가 부르는 입력·타이머·포커스 처리 함수를 차례로 부르고, (x, y)를

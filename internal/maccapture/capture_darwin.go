@@ -1,4 +1,5 @@
-// Package maccapture는 macOS에서 화면을 얼리고 오버레이로 영역을 고르게 한 뒤 고른 영역을 Shot으로 돌려준다.
+// Package maccapture는 macOS에서 화면을 얼리고 오버레이로 영역을 고르게 한다. Screenshot 모드에서는 고른 영역을
+// Shot으로, Video 모드에서는 녹화할 영역을 Region으로 돌려준다.
 //
 // 화면 얼리기는 ScreenCaptureKit으로 디스플레이마다 한 장씩 찍는다. 이때 이 앱의 창은 빼므로 이미 떠 있는
 // 캡처 창은 얼린 그림에 들어가지 않는다. 공개 함수는 메인 스레드에서 부르고, 콜백도 메인 스레드에서 부른다.
@@ -28,10 +29,15 @@ var ErrPermissionDenied = errors.New("screen recording permission is not granted
 // errAlreadyActive는 오버레이가 이미 열려 있을 때 Start가 돌려준다.
 var errAlreadyActive = errors.New("capture overlay is already open")
 
-// Options는 Start에 넘기는 콜백이다. 한 번의 Start에 대해 셋 가운데 하나만 정확히 한 번 불린다.
+// Options는 Start에 넘기는 설정과 콜백이다. 한 번의 Start에 대해 네 콜백 가운데 하나만 정확히 한 번 불린다.
 type Options struct {
-	OnCaptured func(shot *Shot) // 메인 스레드. 영역을 고르면 오버레이를 닫은 뒤 부른다.
-	OnCancel   func()           // 메인 스레드. Esc, 오른쪽 클릭, 너무 작은 영역, 화면 구성 변경, CancelActive.
+	InitialMode    Mode          // 오버레이를 열 때의 모드
+	VideoAvailable bool          // false면 Video를 고를 수 없다(이미 녹화 중). InitialMode가 ModeVideo여도 Screenshot으로 연다
+	VideoLimit     time.Duration // 안내 문구에 쓰는 최대 녹화 시간
+
+	OnCaptured func(shot *Shot) // 메인 스레드. Screenshot 모드에서 영역을 고르면 오버레이를 닫은 뒤 부른다.
+	OnRegion   func(Region)     // 메인 스레드. Video 모드에서 영역을 고르면 오버레이를 닫은 뒤 OnCaptured 대신 부른다.
+	OnCancel   func()           // 메인 스레드. Esc, 오른쪽 클릭, 닫기 단추, 너무 작은 영역, 화면 구성 변경, CancelActive.
 	OnError    func(err error)  // 메인 스레드. Start가 nil을 돌려준 뒤 화면을 얼리거나 고른 영역을 잘라 내지 못했을 때.
 }
 
@@ -39,6 +45,7 @@ type Options struct {
 type session struct {
 	gen      uint64
 	opts     Options
+	mode     Mode // 지금 고른 모드. mu로 보호한다.
 	frozenAt time.Time
 }
 
@@ -83,7 +90,7 @@ func begin(opts Options) *session {
 	mu.Lock()
 	defer mu.Unlock()
 	lastGen++
-	s := &session{gen: lastGen, opts: opts, frozenAt: time.Now()}
+	s := &session{gen: lastGen, opts: opts, mode: startMode(opts), frozenAt: time.Now()}
 	active = s
 	return s
 }
@@ -161,7 +168,7 @@ func maccaptureGoFreezeDone(gen C.uint64_t, ok C.int, msg *C.char) C.int {
 	return 0
 }
 
-// maccaptureGoCancel은 Esc, 오른쪽 클릭, 너무 작은 선택, 화면 구성 변경에서 메인 스레드에서 불린다.
+// maccaptureGoCancel은 Esc, 오른쪽 클릭, 닫기 단추, 너무 작은 선택, 화면 구성 변경에서 메인 스레드에서 불린다.
 //
 //export maccaptureGoCancel
 func maccaptureGoCancel(gen C.uint64_t) {
@@ -218,29 +225,31 @@ func maccaptureGoCaptured(gen C.uint64_t, pix unsafe.Pointer, width, height C.in
 
 // maccaptureGoSelection은 드래그 시작점 (ax, ay)와 현재 점 (bx, by)로 선택을 계산해 out에 채운다.
 // 좌표는 드래그를 시작한 화면의 뷰 좌표(포인트)이고, 선택은 그 화면(boundsW × boundsH) 안으로 자른다.
-// pixW, pixH는 그 화면을 얼린 그림의 픽셀 크기다.
+// pixW, pixH는 그 화면을 얼린 그림의 픽셀 크기다. 최소 크기는 세션 gen의 모드에 따라 다르다.
 //
 //export maccaptureGoSelection
-func maccaptureGoSelection(ax, ay, bx, by, boundsW, boundsH, scale C.double, pixW, pixH C.int, out *C.MCSelection) {
+func maccaptureGoSelection(gen C.uint64_t, ax, ay, bx, by, boundsW, boundsH, scale C.double, pixW, pixH C.int, out *C.MCSelection) {
 	r := normalizeClamp(float64(ax), float64(ay), float64(bx), float64(by), float64(boundsW), float64(boundsH))
 	p := toPixelRect(r, float64(scale), int(pixW), int(pixH))
 	pr := pixelRectToPoints(p, float64(scale))
 
 	out.x, out.y, out.w, out.h = C.double(pr.X), C.double(pr.Y), C.double(pr.W), C.double(pr.H)
 	out.px, out.py, out.pw, out.ph = C.int(p.X), C.int(p.Y), C.int(p.W), C.int(p.H)
+	mu.Lock()
+	mode := ModeScreenshot
+	if active != nil && active.gen == uint64(gen) {
+		mode = active.mode
+	}
+	mu.Unlock()
+	out.mode = C.MCModeScreenshot
+	if mode == ModeVideo {
+		out.mode = C.MCModeVideo
+	}
 	out.valid = 0
-	if largeEnough(p) {
+	if selectable(p, mode) {
 		out.valid = 1
 	}
-	text := badgeText(p.W, p.H)
-	n := len(out.badge) - 1
-	if len(text) < n {
-		n = len(text)
-	}
-	for i := 0; i < n; i++ {
-		out.badge[i] = C.char(text[i])
-	}
-	out.badge[n] = 0
+	copyCString(out.badge[:], badgeText(p.W, p.H))
 }
 
 // maccaptureGoBadgeOrigin은 크기 배지(bw × bh)의 왼쪽 위 모서리를 정해 outX, outY에 채운다.

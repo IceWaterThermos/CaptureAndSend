@@ -68,27 +68,27 @@ func TestFrameTimelineStaysMonotonicOnStalledClock(t *testing.T) {
 
 func TestClipFileNameFormat(t *testing.T) {
 	ts := time.Date(2026, 3, 4, 5, 6, 7, 89_000_000, time.Local)
-	got := clipFileName(12, ts)
+	got := ClipFileName(12, ts)
 	if got != "clip_12_20260304_050607.089.mp4" {
-		t.Fatalf("clipFileName = %q", got)
+		t.Fatalf("ClipFileName = %q", got)
 	}
 	if !isClipFileName(got) {
 		t.Fatalf("own name %q not recognised", got)
 	}
-	other := clipFileName(12, ts.Add(time.Millisecond))
+	other := ClipFileName(12, ts.Add(time.Millisecond))
 	if other == got {
 		t.Fatal("recordings started a millisecond apart must not share a name")
 	}
 }
 
 func TestIsClipFileName(t *testing.T) {
-	for _, name := range []string{"clip_3_20260304_050607.089.mp4", "CLIP_0_20260304_050607.000.MP4"} {
+	for _, name := range []string{"clip_3_20260304_050607.089.mp4", "CLIP_0_20260304_050607.000.MP4", "clip_3_20260304_050607.089.mp4.sb-545379b8-M61ISM"} {
 		if !isClipFileName(name) {
 			t.Errorf("%q should match", name)
 		}
 	}
 	// 이전 버전 이름(clip_<날짜>_<시각>.mp4)은 사용자가 보관 중일 수 있어 맞추지 않는다.
-	for _, name := range []string{"clip_20260304_050607.mp4", "clip.mp4", "clip_final.mp4", "clip_3_20260304_050607.089.mov", "my_clip_3_20260304_050607.089.mp4", "clip_3_20260304_050607.089.mp4.bak", "notes.txt"} {
+	for _, name := range []string{"clip_20260304_050607.mp4", "clip.mp4", "clip_final.mp4", "clip_3_20260304_050607.089.mov", "my_clip_3_20260304_050607.089.mp4", "clip_3_20260304_050607.089.mp4.bak", "clip.mp4.sb-545379b8-M61ISM", "notes.txt"} {
 		if isClipFileName(name) {
 			t.Errorf("%q must not match", name)
 		}
@@ -97,7 +97,7 @@ func TestIsClipFileName(t *testing.T) {
 
 func TestCleanupStaleClipsOnlyRemovesOwnFiles(t *testing.T) {
 	dir := t.TempDir()
-	own := []string{"clip_1_20260304_050607.089.mp4", "clip_12_20260304_050607.123.mp4"}
+	own := []string{"clip_1_20260304_050607.089.mp4", "clip_12_20260304_050607.123.mp4", "clip_13_20260304_050607.123.mp4.sb-545379b8-M61ISM"}
 	keep := []string{"holiday.mp4", "clip_final.mp4", "clip_1_20260304_050607.089.mp4.bak", "clip_20260304_050607.mp4"}
 	for _, n := range append(append([]string{}, own...), keep...) {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
@@ -109,7 +109,7 @@ func TestCleanupStaleClipsOnlyRemovesOwnFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n := cleanupStaleClips(dir); n != len(own) {
+	if n := CleanupStaleClips(dir); n != len(own) {
 		t.Fatalf("removed %d files, want %d", n, len(own))
 	}
 	for _, n := range own {
@@ -122,7 +122,7 @@ func TestCleanupStaleClipsOnlyRemovesOwnFiles(t *testing.T) {
 			t.Errorf("%s must be kept: %v", n, err)
 		}
 	}
-	if n := cleanupStaleClips(filepath.Join(dir, "missing")); n != 0 {
+	if n := CleanupStaleClips(filepath.Join(dir, "missing")); n != 0 {
 		t.Fatalf("missing dir removed %d files", n)
 	}
 }

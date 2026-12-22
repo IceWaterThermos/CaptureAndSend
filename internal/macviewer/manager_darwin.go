@@ -88,6 +88,14 @@ func (m *Manager) NextNumber() int {
 	return m.nextID + 1
 }
 
+// AllocID는 캡처 창 없이 번호 하나를 발급한다. 영상 클립이 캡처 창과 같은 번호 순서를 쓰게 한다.
+func (m *Manager) AllocID() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextID++
+	return m.nextID
+}
+
 // CloseAll은 열린 캡처 창을 모두 닫는다.
 func (m *Manager) CloseAll() {
 	for _, w := range m.sortedWindows() {
@@ -117,10 +125,7 @@ func (m *Manager) Open(shot *maccapture.Shot) (int, error) {
 	pixels := make([]byte, shot.Width*shot.Height*4)
 	copy(pixels, shot.Pixels)
 
-	m.mu.Lock()
-	m.nextID++
-	id := m.nextID
-	m.mu.Unlock()
+	id := m.AllocID()
 
 	colorIdx, strokeIdx := m.style.Get()
 	w := &window{

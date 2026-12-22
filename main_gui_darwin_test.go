@@ -23,16 +23,22 @@ import (
 	"github.com/IceWaterThermos/CaptureAndSend/internal/macapp"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/maccapture"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/macguitest"
+	"github.com/IceWaterThermos/CaptureAndSend/internal/macrecorder"
+	"github.com/IceWaterThermos/CaptureAndSend/internal/recorder"
 )
 
 // 이 파일은 appController가 메뉴 막대 앱, 캡처 창, 저장소를 잇는 흐름을 실제 로그인 세션에서 시험하는
 // 화면 테스트다. build/macos/guitest.sh로 돌린다. 모든 테스트가 앱 하나와 임시 HOME 하나를 함께 쓴다.
 //
-// 화면 기록 권한 창이 뜨지 않도록 startCapture와 requestCapture는 부르지 않는다. 영역을 고른 결과는
-// onRegionSelected에 만든 그림을 직접 넣어 흉내 낸다. Finder와 편집기를 여는 메뉴 명령도 부르지 않는다. 로그인
+// 화면 기록 권한 창이 뜨지 않도록 영역 선택 오버레이는 열지 않는다. 영역을 고른 결과는 onRegionSelected에 만든 그림을,
+// onVideoRegionSelected에 영역을 직접 넣어 흉내 내고, 녹화할 장면도 테스트가 만들어 넣는다. Finder와 편집기를 여는 메뉴 명령도 부르지 않는다. 로그인
 // 항목은 guitest 빌드의 가짜를 쓰므로 실제 로그인 항목은 바뀌지 않고 시스템 설정도 열리지 않는다.
 
-const viewerClass = "MVPanel"
+const (
+	viewerClass = "MVPanel"
+	cardClass   = "MRCardPanel"
+	recBarClass = "MRHUDPanel"
+)
 
 var (
 	// testHome은 이 테스트가 HOME으로 쓰는 임시 폴더다. 설정 파일과 캡처 폴더가 이 아래에 생긴다.
@@ -125,6 +131,7 @@ func freshStart(t *testing.T) {
 	t.Helper()
 	macguitest.OnMain(ctrl.resetNumbering)
 	waitViewerWindows(t, 0)
+	waitRecordingEnd(t, 0)
 	if st := menuState(); st.OpenCount != 0 || st.NextNumber != 1 {
 		t.Fatalf("after resetNumbering: open=%d next=%d, want 0 and 1", st.OpenCount, st.NextNumber)
 	}
@@ -137,6 +144,70 @@ func selectRegions(shots ...*maccapture.Shot) {
 			ctrl.onRegionSelected(s)
 		}
 	})
+}
+
+// videoRegion은 선택을 끝낸 녹화 영역이다.
+func videoRegion(w, h int) maccapture.Region {
+	return maccapture.Region{
+		DisplayID: 1, X: 320, Y: 280, W: float64(w), H: float64(h),
+		PixelX: 320, PixelY: 280, PixelW: w, PixelH: h, Scale: 1,
+	}
+}
+
+// startRecording은 녹화할 영역을 고른 것처럼 넘겨 녹화를 시작하고 첫 장면이 올 때까지 기다린다.
+func startRecording(t *testing.T) {
+	t.Helper()
+	const w, h = 160, 100
+	img := &image.RGBA{Pix: patternShot(w, h, 1, 0, 0, 21).Pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+	macguitest.OnMain(func() {
+		macrecorder.GTSetSource(img, 0)
+		ctrl.onVideoRegionSelected(videoRegion(w, h))
+	})
+	macguitest.WaitUntil(t, 5*time.Second, "the first frame", func() bool {
+		var started bool
+		macguitest.OnMain(func() { started = ctrl.recMgr.GTStarted() })
+		return started
+	})
+	if len(macguitest.VisibleWindows(recBarClass)) != 1 {
+		t.Error("the recording bar is not shown")
+	}
+	if !menuState().Recording {
+		t.Fatal("the menu state does not say that a recording is running")
+	}
+}
+
+// waitRecordingEnd는 녹화가 끝나 멈춤 막대가 사라지고 영상 카드가 cards개가 될 때까지 기다린다.
+func waitRecordingEnd(t *testing.T, cards int) {
+	t.Helper()
+	macguitest.WaitUntil(t, 10*time.Second, fmt.Sprintf("the recording to end with %d cards", cards), func() bool {
+		return !menuState().Recording && len(macguitest.VisibleWindows(recBarClass)) == 0 &&
+			len(macguitest.VisibleWindows(cardClass)) == cards
+	})
+}
+
+// checkNoTempClips는 임시 녹화 폴더에 남은 파일이 없는지 본다.
+func checkNoTempClips(t *testing.T) {
+	t.Helper()
+	dir := recorder.RecordingsDirPath()
+	if !strings.HasPrefix(dir, testHome) {
+		t.Fatalf("the temporary recordings folder %s is not in the test home", dir)
+	}
+	macguitest.WaitUntil(t, 3*time.Second, "temporary recordings to be removed", func() bool {
+		return len(listDir(t, dir)) == 0
+	})
+}
+
+func openMenuItem(t *testing.T, cmd int) macapp.MenuItem {
+	t.Helper()
+	var (
+		item macapp.MenuItem
+		ok   bool
+	)
+	macguitest.OnMain(func() { item, ok = macapp.GTOpenMenuItem(cmd, 300*time.Millisecond) })
+	if !ok {
+		t.Fatalf("the menu has no item with command %d", cmd)
+	}
+	return item
 }
 
 var sessionDirRe = regexp.MustCompile(`^\d{8}_\d{6}(_\d+)?$`)
@@ -517,18 +588,13 @@ func (b *logBuffer) take() string {
 	return s
 }
 
-// openAtLoginItem은 메뉴를 실제로 열었다 닫고 자동 시작 항목을 읽는다.
-func openAtLoginItem(t *testing.T) macapp.MenuItem {
-	t.Helper()
-	var (
-		item macapp.MenuItem
-		ok   bool
-	)
-	macguitest.OnMain(func() { item, ok = macapp.GTOpenMenuItem(macapp.CmdAutoStart, 300*time.Millisecond) })
-	if !ok {
-		t.Fatal("the menu has no open at login item")
-	}
-	return item
+// collectLogs는 테스트가 끝날 때까지 로그를 함께 모은다.
+func collectLogs(t *testing.T) *logBuffer {
+	logs := &logBuffer{}
+	old := log.Writer()
+	log.SetOutput(io.MultiWriter(old, logs))
+	t.Cleanup(func() { log.SetOutput(old) })
+	return logs
 }
 
 // chooseOpenAtLogin은 메뉴에서 자동 시작 항목을 고르고, 가짜 로그인 항목이 want만큼 불릴 때까지 기다린다.
@@ -553,11 +619,8 @@ func TestGUIMenuTogglesOpenAtLogin(t *testing.T) {
 		approval      = "[notify] warning: Allow Open at Login: Turn on CaptureAgent under Login Items in System Settings."
 		failure       = "[notify] warning: Open at Login Error: "
 	)
-	logs := &logBuffer{}
-	old := log.Writer()
-	log.SetOutput(io.MultiWriter(old, logs))
+	logs := collectLogs(t)
 	t.Cleanup(func() {
-		log.SetOutput(old)
 		macguitest.OnMain(func() { macapp.GTSetLoginItem(macapp.GTLoginItem{State: macapp.LoginItemOff}) })
 	})
 	set := func(f macapp.GTLoginItem) {
@@ -567,7 +630,7 @@ func TestGUIMenuTogglesOpenAtLogin(t *testing.T) {
 	checkItem := func(name, wantTitle string, checked bool) {
 		t.Helper()
 		want := macapp.MenuItem{Title: wantTitle, Cmd: macapp.CmdAutoStart, Enabled: true, Checked: checked}
-		if got := openAtLoginItem(t); got != want {
+		if got := openMenuItem(t, macapp.CmdAutoStart); got != want {
 			t.Errorf("%s: menu item = %+v, want %+v", name, got, want)
 		}
 	}
@@ -648,6 +711,140 @@ func TestGUIMenuTogglesOpenAtLogin(t *testing.T) {
 		}
 		checkItem(tc.name+" (after)", tc.afterTitle, tc.afterChecked)
 	}
+}
+
+// 녹화할 영역을 고르면 녹화가 시작되고, 메뉴에서 멈추면 카드가 뜨며 영상이 스크린샷과 같은 리프레쉬 폴더에 저장된다.
+// 번호는 고른 순서를 따르고, 카드를 닫아도 영상은 남는다.
+func TestGUIVideoIsRecordedAndSaved(t *testing.T) {
+	freshStart(t)
+	selectRegions(patternShot(100, 70, 2, 200, 250, 14))
+	startRecording(t)
+	selectRegions(patternShot(90, 60, 1, 620, 250, 15))
+	waitViewerWindows(t, 2)
+
+	var opts maccapture.Options
+	macguitest.OnMain(func() { opts = ctrl.overlayOptions(maccapture.ModeScreenshot) })
+	if opts.InitialMode != maccapture.ModeScreenshot || opts.VideoAvailable || opts.VideoLimit != 15*time.Second {
+		t.Errorf("overlay options while recording = %+v, want screenshot mode without video", opts)
+	}
+	want := macapp.MenuItem{Title: "Stop Video Recording", Cmd: macapp.CmdRecordVideo, Enabled: true}
+	if got := openMenuItem(t, macapp.CmdRecordVideo); got != want {
+		t.Errorf("menu item while recording = %+v, want %+v", got, want)
+	}
+	macguitest.OnMain(func() { macapp.GTChooseMenuItem(macapp.CmdRecordVideo) })
+	waitRecordingEnd(t, 1)
+
+	if st := menuState(); st.OpenCount != 3 || st.NextNumber != 4 {
+		t.Errorf("menu state open=%d next=%d, want 3 and 4", st.OpenCount, st.NextNumber)
+	}
+	want.Title = "Record Region Video (15s)"
+	if got := openMenuItem(t, macapp.CmdRecordVideo); got != want {
+		t.Errorf("menu item after recording = %+v, want %+v", got, want)
+	}
+	macguitest.OnMain(func() { opts = ctrl.overlayOptions(maccapture.ModeVideo) })
+	if opts.InitialMode != maccapture.ModeVideo || !opts.VideoAvailable {
+		t.Errorf("overlay options after recording = %+v, want video mode", opts)
+	}
+	dir := waitSaved(t, 3)
+	waitSaved(t, 1)
+	wantFiles(t, dir, "01.png", "02.mp4", "03.png")
+	checkNoTempClips(t)
+
+	// 카드의 닫기 단추는 오른쪽 위의 32×30pt 자리다.
+	w := macguitest.VisibleWindows(cardClass)[0]
+	if !macguitest.Click(w.Number, w.Frame.W-16, 15, 1) {
+		t.Fatal("the click on the card's close button was not delivered")
+	}
+	waitRecordingEnd(t, 0)
+	if st := menuState(); st.OpenCount != 2 {
+		t.Errorf("%d windows are open after closing the card, want 2", st.OpenCount)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "02.mp4"))
+	if err != nil || len(raw) < 12 || string(raw[4:8]) != "ftyp" {
+		t.Errorf("the saved clip is not an MP4 after closing its card (%d bytes, %v)", len(raw), err)
+	}
+}
+
+// Close All과 Reset Numbering은 진행 중인 녹화를 취소하고 영상 카드도 닫는다. 이미 저장한 영상은 남는다.
+func TestGUICloseAllAndResetCancelRecording(t *testing.T) {
+	freshStart(t)
+	startRecording(t)
+	macguitest.OnMain(ctrl.startVideoRecord) // 녹화 중에는 멈추기만 한다
+	waitRecordingEnd(t, 1)
+	dir := savedClipDir(t, 1)
+
+	startRecording(t)
+	macguitest.OnMain(func() { ctrl.onMenuCommand(macapp.CmdCloseAll) })
+	waitRecordingEnd(t, 0)
+	if st := menuState(); st.OpenCount != 0 || st.NextNumber != 3 {
+		t.Errorf("after Close All: open=%d next=%d, want 0 and 3", st.OpenCount, st.NextNumber)
+	}
+
+	startRecording(t)
+	macguitest.OnMain(func() { ctrl.onMenuCommand(macapp.CmdResetNumber) })
+	waitRecordingEnd(t, 0)
+	if st := menuState(); st.OpenCount != 0 || st.NextNumber != 1 {
+		t.Errorf("after Reset Numbering: open=%d next=%d, want 0 and 1", st.OpenCount, st.NextNumber)
+	}
+	wantFiles(t, dir, "01.mp4")
+	checkNoTempClips(t)
+}
+
+// savedClipDir은 지금 리프레쉬 폴더에 영상 id가 있는지 보고 그 폴더를 돌려준다. 영상은 카드가 뜨기 전에 저장된다.
+func savedClipDir(t *testing.T, id int) string {
+	t.Helper()
+	dir, err := ctrl.store.FolderToOpen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, capstore.ItemFileName(id, "mp4"))); err != nil {
+		t.Fatalf("clip #%d was not saved: %v", id, err)
+	}
+	return dir
+}
+
+// 녹화를 시작하지 못하거나 도중에 실패하면 이유를 알리고 카드를 띄우지 않는다.
+func TestGUIRecordingFailuresAreReported(t *testing.T) {
+	freshStart(t)
+	logs := collectLogs(t)
+	macguitest.OnMain(func() { ctrl.onVideoRegionSelected(videoRegion(5120, 2880)) })
+	const failed = "[notify] warning: Recording Failed: "
+	if got := logs.take(); !strings.Contains(got, failed+"Recording area is too large. Select a smaller region.") {
+		t.Errorf("no notification for a region that is too large; log:\n%s", got)
+	}
+
+	macguitest.OnMain(func() {
+		macrecorder.GTSetSource(nil, 100*time.Millisecond)
+		ctrl.onVideoRegionSelected(videoRegion(160, 100))
+	})
+	waitRecordingEnd(t, 0)
+	const broke = "[notify] warning: Recording Error: "
+	if got := logs.take(); strings.Count(got, broke) != 1 {
+		t.Errorf("want one notification for a recording that failed; log:\n%s", got)
+	}
+	if st := menuState(); st.OpenCount != 0 {
+		t.Errorf("%d windows are open after failures, want none", st.OpenCount)
+	}
+	checkNoTempClips(t)
+}
+
+// onExit는 진행 중인 녹화를 취소하고, 임시 파일을 지운 뒤에 돌아온다.
+func TestGUIExitCancelsRecording(t *testing.T) {
+	freshStart(t)
+	startRecording(t)
+	macguitest.Settle(200 * time.Millisecond)
+	var left []string
+	macguitest.OnMain(func() {
+		ctrl.onExit()
+		entries, _ := os.ReadDir(recorder.RecordingsDirPath())
+		for _, e := range entries {
+			left = append(left, e.Name())
+		}
+	})
+	if len(left) != 0 {
+		t.Errorf("onExit left temporary recordings: %v", left)
+	}
+	waitRecordingEnd(t, 0)
 }
 
 // onExit는 창을 모두 닫고 아직 쓰지 않은 그림을 마저 저장하며 리프레쉬를 끝낸다.

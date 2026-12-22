@@ -149,8 +149,9 @@ int mgtMouse(int num, int kind, double x, double y, int clicks, int mods) {
 }
 
 // mgtKey는 키를 눌렀다 떼는 이벤트를 창 num에 바로 보낸다. 창의 첫 응답자가 keyDown:으로 받는다. 키 창이 아니어도
-// 닿으므로, 키 창에서만 동작하는 단축키 경로(performKeyEquivalent:)는 이 함수로 시험하지 않는다. 창이 없으면 0이다.
-int mgtKey(int num, int keyCode, const char *chars, int mods) {
+// 닿으므로, 키 창에서만 동작하는 단축키 경로(performKeyEquivalent:)는 이 함수로 시험하지 않는다. repeat가 0이 아니면
+// 키를 누르고 있을 때의 반복 입력으로 보낸다. 창이 없으면 0이다.
+int mgtKey(int num, int keyCode, const char *chars, int mods, int repeat) {
 	@autoreleasepool {
 		NSWindow *w = mgtWindow(num);
 		if (w == nil) {
@@ -167,7 +168,7 @@ int mgtKey(int num, int keyCode, const char *chars, int mods) {
 		                                  context:nil
 		                               characters:s
 		                charactersIgnoringModifiers:s
-		                                isARepeat:NO
+		                                isARepeat:repeat != 0
 		                                  keyCode:(unsigned short)keyCode];
 		NSEvent *up = [NSEvent keyEventWithType:NSEventTypeKeyUp
 		                               location:NSZeroPoint

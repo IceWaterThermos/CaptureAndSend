@@ -55,6 +55,11 @@ func gtScreensChanged(changed bool) {
 	C.maccapture_guitest_screens_changed(c)
 }
 
+// gtRestoredFocus는 오버레이를 마지막으로 닫을 때 이전 앱을 앞으로 가져오게 했는지 알려 준다. 메인 스레드에서 부른다.
+func gtRestoredFocus() bool {
+	return C.maccapture_guitest_restore_focus() == 1
+}
+
 // activeGen은 열린 세션의 번호다. 열린 세션이 없으면 0이다.
 func activeGen() uint64 {
 	mu.Lock()
@@ -76,7 +81,64 @@ func gtLateCallbacks(gen uint64) (freezeShows bool) {
 	maccaptureGoFreezeDone(g, 0, msg)
 	pix := make([]byte, 4*4*4)
 	maccaptureGoCaptured(g, unsafe.Pointer(&pix[0]), 4, 4, 0, 0, 1, 0, 0)
+	maccaptureGoRegion(g, 1, 0, 0, 1, 0, 0, 16, 16)
+	maccaptureGoPress(g, C.MCPartVideo)
+	maccaptureGoPress(g, C.MCPartClose)
 	maccaptureGoFail(g, msg)
 	maccaptureGoCancel(g)
 	return freezeShows
+}
+
+// activeMode는 열린 세션의 모드다.
+func activeMode() Mode {
+	mu.Lock()
+	defer mu.Unlock()
+	if active == nil {
+		return -1
+	}
+	return active.mode
+}
+
+// gtLayout은 screen번째 화면(NSScreen.screens 순서)의 막대 배치다. 메인 스레드에서 부른다.
+func gtLayout(screen int) modeBarLayout {
+	var l C.MCModeBarLayout
+	C.maccapture_guitest_layout(C.int(screen), &l)
+	return layoutFromC(&l)
+}
+
+// gtPointer는 마우스가 screen번째 화면의 점 (x, y)로 움직인 것처럼 처리하고, 그 점의 커서가 화살표인지 돌려준다.
+// 메인 스레드에서 부른다.
+func gtPointer(screen int, x, y float64) (arrow bool) {
+	return C.maccapture_guitest_pointer(C.int(screen), C.double(x), C.double(y)) != 0
+}
+
+// gtAXButton은 VoiceOver가 읽는 막대 단추 하나다. Frame은 Cocoa 전역 좌표다.
+type gtAXButton struct {
+	Role, Label, Help string
+	Value             int // 값이 없으면 -1이다.
+	Enabled           bool
+	Frame             rectF
+}
+
+// gtAXButtons는 screen번째 화면에서 VoiceOver가 읽는 막대 단추를 돌려준다. 메인 스레드에서 부른다.
+func gtAXButtons(screen int) []gtAXButton {
+	var buf [8]C.MCAXInfo
+	n := int(C.maccapture_guitest_ax(C.int(screen), &buf[0], C.int(len(buf))))
+	var out []gtAXButton
+	for _, b := range buf[:n] {
+		out = append(out, gtAXButton{
+			Role:    C.GoString(&b.role[0]),
+			Label:   C.GoString(&b.label[0]),
+			Help:    C.GoString(&b.help[0]),
+			Value:   int(b.value),
+			Enabled: b.enabled != 0,
+			Frame:   rectFromC(b.frame),
+		})
+	}
+	return out
+}
+
+// gtAXPress는 VoiceOver로 child번째 단추를 누른 것처럼 처리한다. 메인 스레드에서 부른다.
+func gtAXPress(screen, child int) bool {
+	return C.maccapture_guitest_ax_press(C.int(screen), C.int(child)) != 0
 }

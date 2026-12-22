@@ -21,9 +21,6 @@ import (
 )
 
 const (
-	MaxDuration = 15 * time.Second
-	DefaultFPS  = 15
-
 	wdaExcludeFromCapture = 0x00000011
 
 	wsPopup        = 0x80000000
@@ -227,7 +224,7 @@ func discardClipFile(clip *Clip) {
 	if clip == nil || clip.Saved {
 		return
 	}
-	removeRecording(clip.FilePath)
+	RemoveRecording(clip.FilePath)
 }
 
 // SetOnRecordingEnded는 시작된 녹화가 어떤 식으로든(멈춤, 15초 끝, 취소, 오류, 종료 처리) 끝날 때
@@ -241,7 +238,7 @@ func (m *Manager) SetOnRecordingEnded(fn func()) {
 // NewManager는 영상 녹화 Manager를 만든다. 앱의 임시 녹화 폴더에 이전 실행이 남긴 녹화 파일은 지운다.
 // 그 폴더에는 녹화 중인 파일과 캡처 폴더로 옮기지 못한 클립만 있고, 둘 다 실행이 끝나면 쓸모가 없다.
 func NewManager(appIcon uintptr, allocID func() int, onClipsChanged func()) *Manager {
-	if n := cleanupStaleClips(recordingsDirPath()); n > 0 {
+	if n := CleanupStaleClips(RecordingsDirPath()); n > 0 {
 		log.Printf("[recorder] 남은 녹화 파일 %d개를 지웠다", n)
 	}
 	return &Manager{
@@ -321,7 +318,7 @@ func (m *Manager) Shutdown(timeout time.Duration) {
 		case <-time.After(timeout):
 			log.Printf("[recorder] 종료 처리 중 녹화가 %v 안에 끝나지 않았다", timeout)
 		}
-		removeRecording(h.outPath)
+		RemoveRecording(h.outPath)
 		if h.hwnd != 0 {
 			procDestroyWindow.Call(h.hwnd)
 		}
@@ -342,7 +339,7 @@ func (m *Manager) closeAllClips() {
 }
 
 func recordingsDir() (string, error) {
-	dir := recordingsDirPath()
+	dir := RecordingsDirPath()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -379,7 +376,7 @@ func (m *Manager) StartRegion(region win32.Rect, maxDur time.Duration, onError f
 	if m.allocID != nil {
 		id = m.allocID()
 	}
-	outPath := filepath.Join(dir, clipFileName(id, time.Now()))
+	outPath := filepath.Join(dir, ClipFileName(id, time.Now()))
 
 	hud, err := m.openHUD(region, ew, eh, maxDur, id, outPath, onError)
 	if err != nil {
@@ -608,7 +605,7 @@ func (h *hudWindow) startCaptureLoop() {
 		screenDC, _, err := procGetDC.Call(0)
 		if screenDC == 0 {
 			_ = writer.Close()
-			removeRecording(h.outPath)
+			RemoveRecording(h.outPath)
 			h.finish(nil, fmt.Errorf("GetDC failed: %v", err))
 			return
 		}
@@ -617,7 +614,7 @@ func (h *hudWindow) startCaptureLoop() {
 		memDC, _, err := procCreateCompatibleDC.Call(screenDC)
 		if memDC == 0 {
 			_ = writer.Close()
-			removeRecording(h.outPath)
+			RemoveRecording(h.outPath)
 			h.finish(nil, fmt.Errorf("CreateCompatibleDC failed: %v", err))
 			return
 		}
@@ -634,7 +631,7 @@ func (h *hudWindow) startCaptureLoop() {
 		hbm, _, err := procCreateDIBSection.Call(memDC, uintptr(unsafe.Pointer(&bmi)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
 		if hbm == 0 || bits == nil {
 			_ = writer.Close()
-			removeRecording(h.outPath)
+			RemoveRecording(h.outPath)
 			h.finish(nil, fmt.Errorf("CreateDIBSection failed: %v", err))
 			return
 		}
@@ -701,17 +698,17 @@ func (h *hudWindow) startCaptureLoop() {
 		closeErr := writer.Close()
 		switch {
 		case h.cancelFlag.Load():
-			removeRecording(h.outPath)
+			RemoveRecording(h.outPath)
 			log.Printf("[recorder] 녹화를 취소하고 파일을 지웠다")
 			h.finish(nil, errRecordingCancelled)
 		case writeErr != nil:
-			removeRecording(h.outPath)
+			RemoveRecording(h.outPath)
 			h.finish(nil, writeErr)
 		case timeline.Frames() == 0:
-			removeRecording(h.outPath)
+			RemoveRecording(h.outPath)
 			h.finish(nil, fmt.Errorf("no video frames captured"))
 		case closeErr != nil:
-			removeRecording(h.outPath)
+			RemoveRecording(h.outPath)
 			h.finish(nil, closeErr)
 		default:
 			clip := &Clip{

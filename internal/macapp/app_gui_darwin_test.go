@@ -353,6 +353,7 @@ func TestGUIMenuReflectsState(t *testing.T) {
 		{OpenCount: 1, NextNumber: 2, HotkeyRegistered: true},
 		{OpenCount: 12, NextNumber: 30, HotkeyRegistered: true},
 		{NextNumber: 5, HotkeyRegistered: true},
+		{NextNumber: 5, HotkeyRegistered: true, Recording: true},
 		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemOff},
 		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemOn},
 		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemNeedsApproval},
@@ -404,7 +405,7 @@ func TestGUIMenuCommand(t *testing.T) {
 		return -1
 	}
 
-	for _, cmd := range []int{CmdCapture, CmdCloseAll, CmdResetNumber, CmdAutoStart, CmdExit} {
+	for _, cmd := range []int{CmdCapture, CmdRecordVideo, CmdCloseAll, CmdResetNumber, CmdAutoStart, CmdExit} {
 		var calledInside int
 		// index는 실패하면 t.Fatalf를 부르므로 메인 스레드 밖에서 구한다.
 		i := index(cmd)

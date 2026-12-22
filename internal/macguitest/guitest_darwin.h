@@ -34,7 +34,7 @@ void mgtRunOnMain(uintptr_t h);
 int mgtWindows(MGTWindow *out, int max);
 int mgtScreens(MGTScreen *out, int max);
 int mgtMouse(int num, int kind, double x, double y, int clicks, int mods);
-int mgtKey(int num, int keyCode, const char *chars, int mods);
+int mgtKey(int num, int keyCode, const char *chars, int mods, int repeat);
 int mgtSnapshot(int num, int useLayer, uint8_t **outPix, int *outW, int *outH);
 void mgtClearPasteboard(void);
 int mgtPasteboardPNG(uint8_t **out, int *outLen);

@@ -36,17 +36,19 @@ bash build/macos/guitest.sh                    # every package with GUI tests
 bash build/macos/guitest.sh -out /tmp/shots ./internal/macviewer   # one package, saving window snapshots
 ```
 
-The script also works over SSH as long as that user is logged in at the Mac. The tests send their own mouse and key events to their own windows and do not need the Screen Recording permission. In the GUI test build, copies go to a private, named pasteboard instead of the user's clipboard, and notifications are only logged, so a test run never asks for the notification permission.
+The script also works over SSH as long as that user is logged in at the Mac. The tests send their own mouse and key events to their own windows and do not need the Screen Recording permission: recordings use frames made by the tests, or (macOS 14.4 or later) only the test app's own windows. In the GUI test build, copies go to a private, named pasteboard instead of the user's clipboard, and notifications are only logged, so a test run never asks for the notification permission.
 
 Some paths are driven directly by the tests rather than through real input, so try them by hand when you change them:
 
 - the app coming to the front and keys reaching the key window (`[NSApp activate]`, ⌘C, ⌘W, ⌘Z and ⇧⌘Z through `performKeyEquivalent:`, Esc on the overlay), and the caption color when the key window changes
 - a real ⌘⇧A key press reaching the Carbon hotkey handler
-- hover and tooltips from the mouse tracking areas of the capture window and the ⋮ menu, and cursor shapes (the green cross over the image while a drawing tool is on)
+- hover and tooltips from the mouse tracking areas of the capture window, the ⋮ menu, the recording bar and the clip card, and cursor shapes (the green cross over the image while a drawing tool is on)
 - **Open at Login** really registering the app and starting it at the next sign-in (the GUI test build uses a stand-in and never changes the login items)
-- edge resizing and caption dragging with the real pointer
+- edge resizing and caption dragging with the real pointer, and dragging the recording bar and the clip card
+- recording other apps' windows, with the red frame, the recording bar and CaptureAgent's other windows left out of the clip, and stopping the recording from the macOS menu bar
+- playing a clip from its card in the default video player
 - the overlay hint following the real pointer to another display, and a real screen freeze (ScreenCaptureKit)
-- keys going back to the app you were using after the last capture window closes, and a capture taken over a full-screen app opening on that screen
+- keys going back to the app you were using after the last capture window closes, and a capture or clip taken over a full-screen app opening on that screen
 - Retina (2x) and multi-display setups, when the test Mac has a single 1x display
 
 ## Submitting a Pull Request

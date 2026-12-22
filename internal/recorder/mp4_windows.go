@@ -96,19 +96,6 @@ func packRatio(hi, lo uint32) uint64 {
 	return (uint64(hi) << 32) | uint64(lo)
 }
 
-// EvenDimensions rounds width and height down to positive even values (>= 2) required by H.264.
-func EvenDimensions(w, h int32) (int32, int32) {
-	ew := w &^ 1
-	eh := h &^ 1
-	if ew < 2 {
-		ew = 2
-	}
-	if eh < 2 {
-		eh = 2
-	}
-	return ew, eh
-}
-
 // MP4Writer encodes top-down 32-bit BGRA frames to a standard H.264 MP4 file using Windows Media Foundation.
 // Must be created, written to, and closed on the same OS-locked goroutine.
 type MP4Writer struct {

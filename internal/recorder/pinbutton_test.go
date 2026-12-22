@@ -97,7 +97,7 @@ func TestClipCardPinButtonAndPinAll(t *testing.T) {
 	var ids atomic.Int32
 	m := newTestManager(t, &ids)
 	open := func(id int) *clipWindow {
-		path := filepath.Join(recordingsDirOverride, clipFileName(id, time.Now()))
+		path := filepath.Join(recordingsDirOverride, ClipFileName(id, time.Now()))
 		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}

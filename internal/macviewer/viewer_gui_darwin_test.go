@@ -437,6 +437,11 @@ func TestGUIOpenPlacesWindowAndReportsImage(t *testing.T) {
 	if win.Level != macguitest.LevelNormal {
 		t.Errorf("window level = %d, want %d (normal)", win.Level, macguitest.LevelNormal)
 	}
+	var joins bool
+	macguitest.OnMain(func() { joins = gtJoinsFullScreen(win.Number) })
+	if !joins {
+		t.Error("the window is not shown over full-screen apps")
+	}
 	if got := e.countHistory(); len(got) != 1 || got[0] != 1 {
 		t.Errorf("window count callbacks = %v, want [1]", got)
 	}

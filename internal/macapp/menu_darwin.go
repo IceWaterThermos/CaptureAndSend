@@ -8,6 +8,7 @@ const (
 	CmdCloseAll    = 1002
 	CmdAutoStart   = 1003
 	CmdResetNumber = 1004
+	CmdRecordVideo = 1005
 	CmdOpenFolder  = 1007
 	CmdOpenConfig  = 1008
 	CmdExit        = 1099
@@ -20,6 +21,7 @@ const HotkeyLabel = "⌘⇧A"
 type MenuState struct {
 	OpenCount        int
 	NextNumber       int
+	Recording        bool // 영상을 녹화하는 중인지
 	HotkeyRegistered bool
 	LoginItem        LoginItemState
 }
@@ -56,10 +58,16 @@ func MenuItems(s MenuState) []MenuItem {
 		reset.Enabled = true
 	}
 
+	record := MenuItem{Title: "Record Region Video (15s)", Cmd: CmdRecordVideo, Enabled: true}
+	if s.Recording {
+		record.Title = "Stop Video Recording"
+	}
+
 	return []MenuItem{
 		{Title: statusLine(s)},
 		sep,
 		{Title: "Capture Region", Cmd: CmdCapture, Enabled: true, KeyEquivalent: "a", Shift: true},
+		record,
 		{Title: "Open Captures Folder", Cmd: CmdOpenFolder, Enabled: true},
 		{Title: "Open Settings File", Cmd: CmdOpenConfig, Enabled: true},
 		sep,
