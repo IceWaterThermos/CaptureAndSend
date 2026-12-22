@@ -2,7 +2,9 @@
 
 All notable changes to **CaptureAgent** will be documented in this file.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-22
+
+The release download is Windows only. Build the macOS app with `build/macos/build.sh`.
 
 ### Added
 - macOS: drawing tools on capture windows — numbered rectangles, ellipses and arrows, five colors, three stroke widths, undo/redo, undoable **Clear all**, `Shift` constraints and the **⋮** menu on narrow windows, with the same keys as on Windows (`⌘Z`, `⇧⌘Z` / `⌘Y`). Copies and saved captures include the marks, and the last color and stroke width are remembered.
