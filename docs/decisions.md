@@ -120,7 +120,7 @@
   - 창 클래스 이름과 GitHub 릴리스 자산 이름(`MultiCaptureScreenShot*`)은 바꾸지 않는다.
 - 검토한 대안: 모듈 경로를 옛 저장소 이름으로 두는 방식은 import 경로가 실제 저장소와 어긋나서 쓰지 않았다. 릴리스 자산 이름까지 바꾸는 방식은 배포 링크 변경이 따라와서 제외했다.
 - 영향: CI와 릴리스 워크플로가 만드는 실행 파일 이름은 `MultiCaptureScreenShot*.exe` 그대로라 README의 빌드 이름 `CaptureAgent.exe`와 다르다.
-- 영향: 저장소 문서(README 제목과 배너, CONTRIBUTING, CHANGELOG)는 아직 옛 제품 이름 `MultiCaptureScreenShot`을 쓴다. 그래서 저장소 이름(CaptureAndSend), 문서 제목(MultiCaptureScreenShot), 앱 이름(CaptureAgent)이 함께 보인다.
+- 영향: README 본문은 CaptureAgent를 쓰지만 배너 그림(`assets/banner.svg`), CONTRIBUTING, CHANGELOG는 아직 옛 제품 이름 `MultiCaptureScreenShot`을 쓴다. 그래서 저장소 이름(CaptureAndSend), 옛 이름, 앱 이름(CaptureAgent)이 함께 보인다.
 
 ## D-viewer-small-capture-sizing
 

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/banner.svg" alt="MultiCaptureScreenShot Banner" width="100%" />
+  <img src="assets/banner.svg" alt="CaptureAgent Banner" width="100%" />
 
   <br /><br />
 
@@ -20,15 +20,18 @@
   </p>
 
   <p>
-    <strong>Press <code>Win + Shift + A</code>. Drag. Pin. Compare.</strong><br />
-    A lightweight, single-executable Windows tray utility that lets you capture multiple screen regions into independent floating windows with an <strong>always-on-top pin toggle</strong> and <strong>aspect-ratio-preserving resize</strong> — no save dialogs: every capture is kept in a dated folder automatically.
+    <strong>Press <code>Win + Shift + A</code> (<code>⌘⇧A</code> on macOS). Capture. Annotate. Send.</strong><br />
+    <strong>CaptureAgent</strong> is a lightweight, zero-dependency tray utility for capturing multiple screen regions and 15-second video clips into independent floating windows — with <strong>always-on-top pinning</strong>, <strong>numbered annotations</strong>, <strong>automatic refresh folders</strong>, and one-click pasting straight into <strong>Antigravity, Claude, and Codex</strong> desktop chats.
   </p>
 
   <p>
-    <a href="#why-multicapturescreenshot">Why?</a> •
-    <a href="#quick-start">Quick Start</a> •
+    <a href="#see-it-in-action">Demo</a> •
+    <a href="#why-captureagent">Why?</a> •
     <a href="#features">Features</a> •
+    <a href="#quick-start">Quick Start</a> •
     <a href="#controls">Controls</a> •
+    <a href="#capture-folders">Capture Folders</a> •
+    <a href="#ai-chat">AI Chat</a> •
     <a href="#architecture">Architecture</a> •
     <a href="#building-from-source">Build</a> •
     <a href="#macos-preview">macOS</a>
@@ -37,16 +40,42 @@
 
 ---
 
-## Why MultiCaptureScreenShot?
+## See It in Action
 
-Windows' built-in `Win + Shift + S` is great for taking a single screenshot to save or paste — but when you just want to **compare two charts, reference an API table, or check UI diffs side-by-side**, you have to save each capture (or open Snipping Tool repeatedly) before taking the next one.
+<p align="center">
+  <img src="assets/demo-workflow.gif" alt="CaptureAgent workflow: Win+Shift+A region select, numbered annotations, multi-capture pinning, and one-click paste to Claude" width="100%" />
+</p>
 
-| Workflow | Windows `Win + Shift + S` | **MultiCaptureScreenShot (`Win + Shift + A`)** |
+<p align="center">
+  <sub>
+    <strong>1.</strong> Press <code>Win + Shift + A</code> &amp; drag a region &nbsp;→&nbsp;
+    <strong>2.</strong> Draw numbered callouts &amp; pin <code>#1</code> &nbsp;→&nbsp;
+    <strong>3.</strong> Capture <code>#2</code> side-by-side &nbsp;→&nbsp;
+    <strong>4.</strong> Press <code>Ctrl + Enter</code> in AI Chat to paste all captures &amp; notes straight into Claude, Antigravity, or Codex.
+  </sub>
+</p>
+
+| 1. Region Select Overlay (`Win + Shift + A`) | 2. Floating Viewers & Numbered Callouts |
+| :---: | :---: |
+| <img src="assets/shot-overlay.png" alt="Dimmed selection overlay with Screenshot/Video mode bar, size badge, and neon-green crosshair" width="100%" /> | <img src="assets/shot-annotate.png" alt="Two pinned floating capture windows side-by-side with numbered rectangle, arrow, and ellipse annotations" width="100%" /> |
+| Dimmed freeze overlay with top **Screenshot / Video** bar, neon-green crosshair, bright cutout, and live `W × H` badge. | Multiple independent pinned windows with sky-blue bezels, numbered marks (`#1 - 1`, `#1 - 2`, `#2 - 1`), and color/stroke toolbar. |
+
+---
+
+## Why CaptureAgent?
+
+Built-in tools like Windows `Win + Shift + S` are great for a single screenshot — but when you need to **compare several regions side-by-side, mark numbered callouts, record a short bug clip, and send all of them with notes to an AI coding chat**, switching windows, saving files, and pasting one by one breaks flow.
+
+| Workflow | Built-in `Win + Shift + S` | **CaptureAgent (`Win + Shift + A` / `⌘⇧A`)** |
 | :--- | :--- | :--- |
-| **Take multiple temporary references** | Overwrites clipboard or forces saving/opening editor | Spawns an independent floating window per capture immediately |
-| **Keep reference above active app** | Manual window management | One-click **Always-on-Top** pin/unpin in the caption bar |
+| **Multiple side-by-side references** | Overwrites clipboard or forces saving/opening editor | Spawns an independent floating window per capture immediately |
+| **Keep reference above active app** | Manual window management | One-click **Always-on-Top** pin/unpin (plus **Pin all / Unpin all**) |
 | **Resize cleanly to compare** | Heavy editor chrome | Minimal slim caption bar + smooth **aspect-ratio-locked resize** |
-| **Footprint** | UWP/WinUI app + background services | Single **~2.1 MB** native `.exe`, zero external dependencies, 0% idle CPU |
+| **Annotate & reference callouts** | Unnumbered drawings | Numbered rectangles, ellipses, and arrows (`#1 - 1`, `#1 - 2`, …) synced to AI Chat |
+| **Record short UI bugs** | Separate recording flow | Instant 15-second H.264 MP4 region clip from the same overlay (`S` / `V`) |
+| **Send to AI desktop chats** | Copy, switch apps, paste, explain manually | One-click paste + Enter into **Antigravity, Claude, or Codex** with attachment order |
+| **Automatic history** | Manual save dialogs | Auto-saved per refresh in `Pictures\CaptureAgent` with configurable auto-cleanup |
+| **Footprint** | UWP/WinUI app + background services | Single **~3.9 MB** native `.exe` (Windows) / native `.app` (macOS preview), zero external dependencies |
 
 ---
 
@@ -72,14 +101,15 @@ Windows' built-in `Win + Shift + S` is great for taking a single screenshot to s
 
 ## Quick Start
 
+### Windows
 1. **Download the `.exe` or build `CaptureAgent.exe`** (see [Releases](https://github.com/IceWaterThermos/CaptureAndSend/releases) or [Building from Source](#building-from-source)).
 2. **Double-click the `.exe`** — no installer required. A small blue viewfinder icon appears in your Windows system tray.
 3. **Press `Win + Shift + A`** anywhere to enter capture mode.
-4. **Drag to select a region** (press `Esc` or right-click to cancel). To record a clip instead, click **Video** in the bar at the top of the screen first.
-5. **Your capture opens right over the selected region**, ready to annotate, pin, move or resize.
-6. **Press `Win + Shift + A` again** anytime to open more captures side-by-side!
+4. **Drag to select a region** (press `Esc` or right-click to cancel). To record a 15-second clip instead, click **Video** in the top bar (or press `V`) first.
+5. **Annotate, pin, or compare** — your capture opens right over the selected region with rectangle/ellipse/arrow callouts (`R` / `O` / `A`), always-on-top pinning, and aspect-ratio resize. Press `Win + Shift + A` again anytime to add more captures.
+6. **Send to AI Chat (optional)** — click the **AI** button on any capture window (or **Open AI Agent Chat** in the tray) to write notes for `#1 - 1`, `#2`, etc. and paste everything straight into **Antigravity, Claude, or Codex**.
 
-> **Tip:** Click the system tray icon and check **Launch on Windows Startup** so `Win + Shift + A` is always ready after sign-in.
+> **Tip:** Click the system tray icon and check **Launch on Windows Startup** so `Win + Shift + A` is always ready after sign-in. On macOS 14+, see [macOS (Preview)](#macos-preview) (`⌘⇧A`).
 
 ---
 
@@ -100,8 +130,10 @@ Windows' built-in `Win + Shift + S` is great for taking a single screenshot to s
 | **Drag any edge or corner** | Resize smoothly while preserving exact image aspect ratio |
 | **Double-click caption bar** | Reset window to its opening size (1:1 pixels, or enlarged for small captures) |
 | **Click `⋮` (narrow windows)** | Open the vertical menu of colors, stroke widths and, if hidden, drawing tools. It stays open for several picks; click elsewhere or press `Esc` to close it |
-| **`R` / `O` / `A`** | Rectangle / ellipse / arrow tool (over the image the pointer becomes the same neon-green crosshair as the selection overlay) |
-| **`Ctrl + Z` / `Ctrl + Y`** | Undo / redo (also undoes **Clear all**) |
+| **`R` / `1`, `O` / `E` / `2`, `A` / `3`** | Rectangle / ellipse / arrow tool (over the image the pointer becomes the same neon-green crosshair as the selection overlay) |
+| **Hold `Shift` while dragging a shape** | Constrain rectangle/ellipse to 1:1 (square/circle) or snap arrow to 45° angles |
+| **`Esc`** | Close the `⋮` menu, cancel the current drag, or deselect the active drawing tool |
+| **`Ctrl + Z` / `Ctrl + Y` (or `Ctrl + Shift + Z`)** | Undo / redo (also undoes **Clear all**) |
 | **`Ctrl + C`** | Copy the annotated capture to the clipboard |
 | **Click the reset (`↻1`) button** | Close all captures and clips and restart numbering at `#1` in a new folder |
 | **Click the AI button** (speech bubble with a sparkle) | Open the [AI Chat](#ai-chat) composer |
@@ -165,6 +197,10 @@ The captures folder and how long refresh folders are kept are set in `%LOCALAPPD
 
 ## AI Chat
 
+<p align="center">
+  <img src="assets/shot-aichat.png" alt="AI Chat composer showing auto-synced #1, #2, and #3 video notes, green-dot Claude target selector, and Send button" width="560" />
+</p>
+
 The AI Chat composer sends your open captures and notes to a desktop AI chat in one step, so you no longer copy each screenshot, switch apps, paste and explain by hand. It works with the **Antigravity**, **Claude** and **Codex** desktop apps.
 
 1. **Choose the chat window.** Click the target button at the bottom left. The menu lists the open (including minimized) windows of each app by title; the Claude app puts the conversation name in the title. The one you pick is remembered, and the button shows it, e.g. `Claude · Fix login bug`. If several windows of the app are open and none has the saved title, the button shows `choose window`.
@@ -192,12 +228,14 @@ The caption bar also has **Capture** (starts `Win + Shift + A` selection), **Pin
 
 ```mermaid
 flowchart LR
-    HK["Win + Shift + A<br/>(RegisterHotKey / WH_KEYBOARD_LL)"] --> SNAP["Virtual Screen Snapshot<br/>(Per-Monitor V2 DPI BitBlt)"]
-    SNAP --> OV["Flicker-Free Dimmed Overlay<br/>(Crosshair + Bright Cutout)"]
-    OV -->|Crop Region| MGR["Viewer Manager<br/>(Single Win32 UI Thread)"]
-    MGR --> W1["Capture #1<br/>Pinned · Resizable"]
-    MGR --> W2["Capture #2<br/>Pinned · Resizable"]
-    MGR --> WN["Capture #N<br/>Independent Window"]
+    HK["Win + Shift + A / Cmd+Shift+A<br/>(Global Hotkey / Hook)"] --> OV["Dimmed Selection Overlay<br/>(Screenshot / Video Bar)"]
+    OV -->|"Screenshot"| MGR["Floating Capture Viewers<br/>(#1, #2, ... · Pin · Annotate)"]
+    OV -->|"Video (Windows, <=15s)"| REC["Region Recorder<br/>(Media Foundation H.264 MP4)"]
+    MGR --> STORE["Capture Store<br/>(Dated Refresh Folders)"]
+    REC --> STORE
+    MGR --> AI["AI Chat Composer<br/>(Windows · #N - K Notes)"]
+    REC --> AI
+    AI -->|"UI Automation + Verified Paste + Enter"| APPS["Antigravity / Claude / Codex<br/>Desktop Chat"]
 ```
 
 ### Engineering Highlights
@@ -248,11 +286,18 @@ Stage 1 of the macOS version runs as a menu bar app on **macOS 14 Sonoma or late
 - While CaptureAgent runs, `⌘⇧A` is taken from other apps that use the same shortcut (such as **Go → Applications** in Finder).
 - Not in this stage yet: video recording, AI Chat, drawing tools, and launch at login.
 
-### Building the App
+### Building and Testing on macOS
 
 Requires **Go 1.26+** and Xcode 15 or later, or the Xcode command line tools 15 or later (`xcode-select --install`), on a Mac.
 
 ```bash
+# Run unit tests
+go vet ./...
+go test -count=1 ./...
+
+# Run macOS GUI tests in the logged-in user session (works over SSH too)
+bash build/macos/guitest.sh
+
 # Build dist/CaptureAgent.app (ad-hoc signed)
 bash build/macos/build.sh
 
@@ -261,6 +306,8 @@ bash build/macos/build.sh --sign "Apple Development: Your Name (TEAMID)"
 
 open dist/CaptureAgent.app
 ```
+
+You can also mirror diagnostic logs to stderr by running `dist/CaptureAgent.app/Contents/MacOS/CaptureAgent --console`.
 
 ### Screen Recording Permission
 
@@ -279,6 +326,7 @@ Diagnostic logs are stored at `~/Library/Logs/CaptureAgent/captureagent.log`.
 ```text
 CaptureAndSend/
 ├── main.go                          # Windows app lifecycle, single-instance lock, controller wiring
+├── main_test.go                     # Windows controller and capture-exclusion tests
 ├── main_darwin.go                   # macOS app lifecycle and wiring (menu bar app, capture, capture windows)
 ├── main_darwin_test.go              # macOS quit-on-signal and single-instance tests
 ├── main_gui_darwin_test.go          # macOS GUI tests for the whole app flow (build tag guitest)
@@ -288,11 +336,17 @@ CaptureAndSend/
 ├── rsrc_windows_amd64.syso          # Executable icon resource (generated by go generate)
 ├── assets/
 │   ├── banner.svg                   # Repository hero banner
+│   ├── demo-workflow.gif            # End-to-end capture, annotate & AI Chat workflow demo
+│   ├── shot-overlay.png             # Region selection overlay screenshot
+│   ├── shot-annotate.png            # Side-by-side pinned viewers & numbered callouts screenshot
+│   ├── shot-aichat.png              # AI Chat composer screenshot
 │   └── CaptureAgent.ico             # Executable icon, 16–256 px (generated by go generate)
 ├── build/macos/
 │   ├── build.sh                     # Builds, icons and signs dist/CaptureAgent.app on a Mac
 │   ├── guitest.sh                   # Runs the macOS GUI tests (build tag guitest) in the logged-in session
 │   └── Info.plist                   # macOS app bundle metadata (menu bar only, macOS 14+)
+├── docs/
+│   └── decisions.md                 # Architecture and design decision records
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml                   # Automated Windows vet, test, and build workflow
@@ -303,14 +357,17 @@ CaptureAndSend/
     ├── capture/
     │   ├── screen_windows.go        # Multi-monitor virtual screen capture (BitBlt + DIB) & cropping
     │   ├── overlay_windows.go       # Flicker-free dimmed fullscreen drag-selection overlay
+    │   ├── modebar_windows.go       # Top Screenshot / Video mode selector bar on the overlay
+    │   ├── cursor_windows.go        # Per-DPI neon-green crosshair cursor
     │   └── capture_test.go          # Unit tests for cropping, dimming, and GDI DIB blitting
     ├── viewer/
     │   ├── viewer_windows.go        # Floating capture window, pin toggle, aspect-ratio resize, numbering
     │   ├── annotate_windows.go      # Numbered shapes, PNG export, clipboard copy
     │   ├── draw_windows.go          # Anti-aliased caption bar, toolbar & vector icons
+    │   ├── stylepopup_windows.go    # Compact vertical ⋮ popup for narrow windows
     │   ├── tooltip_windows.go       # Hover tooltips for caption and toolbar buttons
     │   ├── style_config.go          # Remembered pen color / stroke width (viewer_config.json)
-    │   └── *_test.go                # Resize, hit-testing, bezel, annotation, numbering and style tests
+    │   └── *_test.go                # Resize, hit-testing, narrow layout, bezel, annotation and style tests
     ├── recorder/
     │   ├── session_windows.go       # Region recording HUD, clip windows, close-all / shutdown
     │   ├── frame_windows.go         # Red frame around the region being recorded
@@ -318,7 +375,7 @@ CaptureAndSend/
     │   ├── mp4_windows.go           # Media Foundation H.264 MP4 writer
     │   ├── timeline.go              # Wall-clock frame timing and encode size limit
     │   ├── files.go                 # Temporary recording file names and cleanup
-    │   └── *_test.go                # Timeline, file, recording frame and lifecycle tests
+    │   └── *_test.go                # Timeline, archive, file, recording frame and lifecycle tests
     ├── capstore/
     │   ├── store.go                 # Refresh folders, delayed image saves, clip import, cleanup
     │   ├── config.go                # Folder and retention settings (storage_config.json)
@@ -330,7 +387,7 @@ CaptureAndSend/
     │   ├── folder_darwin.go         # ~/Pictures/CaptureAgent, opening the folder in Finder, opening the settings file
     │   └── *_test.go                # Folder, save-order, cleanup and settings tests
     ├── macapp/
-    │   ├── app_darwin.go / .m       # macOS menu bar icon, ⌘⇧A hotkey (Carbon), main-thread calls, notifications, quit
+    │   ├── app_darwin.{go,h,m}      # macOS menu bar icon, ⌘⇧A hotkey (Carbon), main-thread calls, notifications, quit
     │   ├── menu_darwin.go           # Menu bar menu items and status line
     │   ├── guitest_hook_darwin.go   # GUI-test-only access to the status item, menu and hotkey handler
     │   ├── menu_darwin_test.go      # Menu item and status line tests
@@ -338,17 +395,17 @@ CaptureAndSend/
     ├── maccapture/
     │   ├── capture_darwin.go        # Freeze-and-select session, permission check, callbacks
     │   ├── shot_darwin.go           # Captured image (Shot): pixels, scale and screen position
-    │   ├── overlay_darwin.m         # ScreenCaptureKit screen freeze, dimmed selection overlay per display
+    │   ├── overlay_darwin.{h,m}     # ScreenCaptureKit screen freeze, dimmed selection overlay per display
     │   ├── geometry_darwin.go       # Selection clamping, point/pixel conversion, size badge
     │   ├── cursor_darwin.go         # Neon-green crosshair cursor (1x and 2x)
     │   ├── guitest_hook_darwin.go   # GUI-test-only start that uses test images instead of the frozen screen
     │   ├── maccapture_darwin_test.go # Selection, conversion and badge placement tests
     │   └── overlay_gui_darwin_test.go # GUI tests for the overlay: drag, cancel, clamping (build tag guitest)
     ├── macguitest/
-    │   └── guitest_darwin.go / .m   # Shared helpers for the macOS GUI tests: run loop, events, snapshots
+    │   └── guitest_darwin.{go,h,m}  # Shared helpers for the macOS GUI tests: run loop, events, snapshots
     ├── macviewer/
     │   ├── manager_darwin.go        # Numbering, opening and closing capture windows, PNG export
-    │   ├── window_darwin.go / .m    # Floating capture window, caption buttons, move/resize, copy, tooltips
+    │   ├── window_darwin.{go,h,m}   # Floating capture window, caption buttons, move/resize, copy, tooltips
     │   ├── geometry_darwin.go       # Starting size and place, aspect-ratio resize (same rules as Windows)
     │   ├── layout_darwin.go         # Caption title and tooltip text
     │   ├── render_darwin.go         # Caption bar drawing and pushpin icon
@@ -357,6 +414,7 @@ CaptureAndSend/
     │   └── viewer_gui_darwin_test.go # GUI tests for capture windows: buttons, keys, resize, copy (build tag guitest)
     ├── aichat/
     │   ├── window_windows.go        # AI Chat composer window, target menu, send flow
+    │   ├── draw_windows.go          # Composer layout, dark card, vector buttons & status dot rendering
     │   ├── target_windows.go        # Finding Antigravity / Claude / Codex windows, input-box picking
     │   ├── uia_windows.go           # UI Automation: re-finding the picked input box, focus check
     │   ├── ime_windows.go           # Composing IME text shown underlined in the editor
@@ -364,7 +422,7 @@ CaptureAndSend/
     │   ├── provider.go              # Supported apps and the pasted message (attachment-order line)
     │   ├── template.go              # "#N - K : note" template sync with open captures
     │   ├── config.go                # Saved target window and per-app input boxes (aichat_config.json)
-    │   └── aichat_test.go           # Template, message, target and layout tests
+    │   └── *_test.go                # Template, message, send, IME, UIA, target and layout tests
     ├── appicon/
     │   ├── appicon.go               # Executable icon drawing, .ico and .syso (COFF resource) writers
     │   ├── genicon/main.go          # go generate command that writes the icon files
@@ -376,12 +434,15 @@ CaptureAndSend/
     │   ├── icon_windows.go          # Procedural 32x32 app/tray icon (GDI DIB -> HICON)
     │   └── tray_test.go             # Icon, menu and hotkey registration/fallback tests
     ├── glyph/
-    │   └── glyph.go                 # Shared pushpin shape for capture, clip card and AI Chat buttons
+    │   ├── glyph.go                 # Shared pushpin shape for capture, clip card and AI Chat buttons
+    │   └── glyph_test.go            # Pushpin rendering tests
     ├── config/
-    │   └── autostart_windows.go     # HKCU Run registry integration for Windows startup
+    │   ├── autostart_windows.go     # HKCU Run registry integration for Windows startup
+    │   └── autostart_test.go        # Startup registry tests
     └── win32/
         ├── dpi_windows.go           # Per-Monitor V2 DPI awareness, monitor DPI & work-area helpers
-        └── capture_exclusion_windows.go # Leaves this app's windows out of screenshots and recordings
+        ├── capture_exclusion_windows.go # Leaves this app's windows out of screenshots and recordings
+        └── capture_exclusion_test.go # Capture exclusion tests
 ```
 
 ---
