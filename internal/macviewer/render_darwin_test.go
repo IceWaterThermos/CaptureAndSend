@@ -88,15 +88,34 @@ func itemRect(t *testing.T, width float64, id int) rect {
 func TestRenderCaptionDrawsEveryButtonGlyph(t *testing.T) {
 	const width, scale = 400.0, 2.0
 	buf, pw, _ := renderTestCaption(width, scale, captionStyle{focused: true, canReset: true})
-	for _, id := range []int{btnReset, btnCopy, btnPin, btnClose} {
+	for _, id := range []int{btnReset, btnRect, btnEllipse, btnArrow, btnCopy, btnPin, btnClose} {
 		if changed, _ := buttonPixels(buf, pw, itemRect(t, width, id), scale, colorCaptionFocused, rgba{}); changed < 20 {
 			t.Fatalf("button %d draws only %d pixels", id, changed)
 		}
 	}
 	// 버튼 사이 구분선
 	lay := computeCaptionLayout(width, true)
-	if got := pixelAt(buf, pw, int(lay.sepX*scale), int(captionHeight*scale/2)); got != colorCaptionSep {
-		t.Fatalf("separator pixel = %+v, want %+v", got, colorCaptionSep)
+	for _, x := range []float64{lay.sep1X, lay.sep2X} {
+		if got := pixelAt(buf, pw, int(x*scale), int(captionHeight*scale/2)); got != colorCaptionSep {
+			t.Fatalf("separator pixel at %v = %+v, want %+v", x, got, colorCaptionSep)
+		}
+	}
+}
+
+func TestRenderCaptionMarksActiveTool(t *testing.T) {
+	const width, scale = 400.0, 2.0
+	buttons := []int{btnRect, btnEllipse, btnArrow}
+	for _, active := range append([]int{btnNone}, buttons...) {
+		buf, pw, _ := renderTestCaption(width, scale, captionStyle{focused: true, activeTool: toolForButton(active)})
+		for _, id := range buttons {
+			_, blue := buttonPixels(buf, pw, itemRect(t, width, id), scale, colorCaptionFocused, colorActivePill)
+			if id == active && blue < 100 {
+				t.Errorf("active tool button %d draws %d pixels of the blue pill, want the pill", id, blue)
+			}
+			if id != active && blue != 0 {
+				t.Errorf("tool button %d draws %d blue pixels while %d is active", id, blue, active)
+			}
+		}
 	}
 }
 
@@ -124,11 +143,11 @@ func TestRenderCaptionPinStates(t *testing.T) {
 	r := itemRect(t, width, btnPin)
 
 	off, pw, _ := renderTestCaption(width, scale, captionStyle{focused: true})
-	if _, blue := buttonPixels(off, pw, r, scale, colorCaptionFocused, colorPinPill); blue != 0 {
+	if _, blue := buttonPixels(off, pw, r, scale, colorCaptionFocused, colorActivePill); blue != 0 {
 		t.Fatalf("unpinned pin button must not draw the blue pill, got %d pixels", blue)
 	}
 	on, _, _ := renderTestCaption(width, scale, captionStyle{focused: true, pinned: true})
-	if _, blue := buttonPixels(on, pw, r, scale, colorCaptionFocused, colorPinPill); blue < 100 {
+	if _, blue := buttonPixels(on, pw, r, scale, colorCaptionFocused, colorActivePill); blue < 100 {
 		t.Fatalf("pinned pin button must draw the blue pill, got %d pixels", blue)
 	}
 	if _, white := buttonPixels(on, pw, r, scale, colorCaptionFocused, colorWhite); white < 20 {

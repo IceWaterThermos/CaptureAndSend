@@ -40,27 +40,48 @@ static NSColor *colorFromHex(uint32_t c) {
 	                           alpha:1.0];
 }
 
-// imageFromRGBA는 위 줄부터 놓인 RGBA 픽셀(알파 무시)을 복사해 sRGB CGImage를 만든다.
+static void freePixels(void *info, const void *data, size_t size) {
+	free((void *)data);
+}
+
+// imageTakingRGBA는 위 줄부터 놓인 RGBA 픽셀로 sRGB CGImage를 만든다. rgba는 malloc으로 만든 버퍼여야 하고, 이 함수가
+// 넘겨받아 다 쓰면 놓아준다. premultiplied가 참이면 미리 곱한 알파로 읽고, 거짓이면 알파를 무시한다.
+static CGImageRef imageTakingRGBA(uint8_t *rgba, int w, int h, BOOL premultiplied) {
+	if (rgba == NULL) {
+		return NULL;
+	}
+	if (w <= 0 || h <= 0) {
+		free(rgba);
+		return NULL;
+	}
+	size_t size = (size_t)w * (size_t)h * 4;
+	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, rgba, size, freePixels);
+	if (provider == NULL) {
+		free(rgba);
+		return NULL;
+	}
+	CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	CGBitmapInfo info = (CGBitmapInfo)(premultiplied ? kCGImageAlphaPremultipliedLast : kCGImageAlphaNoneSkipLast) |
+	                    kCGBitmapByteOrderDefault;
+	CGImageRef image = CGImageCreate(w, h, 8, 32, (size_t)w * 4, space, info, provider, NULL, false,
+	                                 kCGRenderingIntentDefault);
+	CGColorSpaceRelease(space);
+	CGDataProviderRelease(provider);
+	return image;
+}
+
+// imageFromRGBA는 rgba(알파 무시)를 복사해 CGImage를 만든다.
 static CGImageRef imageFromRGBA(const uint8_t *rgba, int w, int h) {
 	if (rgba == NULL || w <= 0 || h <= 0) {
 		return NULL;
 	}
-	CFDataRef data = CFDataCreate(NULL, rgba, (CFIndex)w * h * 4);
-	if (data == NULL) {
+	size_t size = (size_t)w * (size_t)h * 4;
+	uint8_t *copy = malloc(size);
+	if (copy == NULL) {
 		return NULL;
 	}
-	CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
-	CFRelease(data);
-	if (provider == NULL) {
-		return NULL;
-	}
-	CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-	CGImageRef image = CGImageCreate(w, h, 8, 32, (size_t)w * 4, space,
-	                                 kCGImageAlphaNoneSkipLast | kCGBitmapByteOrderDefault,
-	                                 provider, NULL, false, kCGRenderingIntentDefault);
-	CGColorSpaceRelease(space);
-	CGDataProviderRelease(provider);
-	return image;
+	memcpy(copy, rgba, size);
+	return imageTakingRGBA(copy, w, h, NO);
 }
 
 // drawImageFlipped는 y가 아래로 커지는 뷰에서 그림이 뒤집히지 않게 r에 그린다.
@@ -130,8 +151,16 @@ static NSCursor *cursorForKind(int kind) {
 	return c != nil ? c : [NSCursor crosshairCursor];
 }
 
+// MVMenuPanel은 ⋮ 메뉴의 창이다. 테두리 없는 패널은 키 창이 되지 않으므로 캡처 창이 계속 키 입력을 받는다.
+@interface MVMenuPanel : NSPanel
+@end
+
+@implementation MVMenuPanel
+@end
+
 @interface MVPanel : NSPanel
 @property(nonatomic) uintptr_t handle;
+@property(nonatomic, strong) MVMenuPanel *styleMenu; // 열려 있는 ⋮ 메뉴. 없으면 nil이다.
 // closing은 windowWillClose:가 한 번 불린 뒤 참이다. 같은 창을 두 번 닫지 않게 한다.
 @property(nonatomic) BOOL closing;
 @end
@@ -146,44 +175,19 @@ static NSCursor *cursorForKind(int kind) {
 }
 @end
 
-@interface MVView : NSView
-@property(nonatomic) uintptr_t handle;
-@property(nonatomic, strong) NSMutableDictionary<NSNumber *, NSTimer *> *timers;
-- (instancetype)initWithFrame:(NSRect)frame handle:(uintptr_t)handle image:(CGImageRef)image;
-- (CGImageRef)image;
-- (void)stopAllTimers;
+// MVTrackingView는 y가 아래로 커지고, 창이 키 창이 아니어도 마우스 움직임을 받는 뷰다. 캡처 창과 ⋮ 메뉴가 함께 쓴다.
+@interface MVTrackingView : NSView
+@property(nonatomic) uintptr_t handle; // 캡처 창의 핸들
 @end
 
-@implementation MVView {
-	CGImageRef _image;
+@implementation MVTrackingView {
 	NSTrackingArea *_tracking;
-}
-
-- (instancetype)initWithFrame:(NSRect)frame handle:(uintptr_t)handle image:(CGImageRef)image {
-	self = [super initWithFrame:frame];
-	if (self) {
-		_handle = handle;
-		_image = CGImageRetain(image);
-		_timers = [NSMutableDictionary dictionary];
-	}
-	return self;
-}
-
-- (void)dealloc {
-	CGImageRelease(_image);
-}
-
-- (CGImageRef)image {
-	return _image;
 }
 
 - (BOOL)isFlipped {
 	return YES;
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
-	return YES;
-}
-- (BOOL)acceptsFirstResponder {
 	return YES;
 }
 - (BOOL)mouseDownCanMoveWindow {
@@ -204,12 +208,92 @@ static NSCursor *cursorForKind(int kind) {
 	[super updateTrackingAreas];
 }
 
+- (void)mouseEntered:(NSEvent *)event {
+	[self mouseMoved:event];
+}
+
+- (void)cursorUpdate:(NSEvent *)event {
+	[self mouseMoved:event];
+}
+
+- (NSPoint)localPoint:(NSEvent *)event {
+	return [self convertPoint:event.locationInWindow fromView:nil];
+}
+
+// backingScale은 뷰가 있는 화면의 포인트당 픽셀 수다.
+- (CGFloat)backingScale {
+	CGFloat scale = self.window != nil ? self.window.backingScaleFactor : 1.0;
+	return scale > 0 ? scale : 1.0;
+}
+@end
+
+@interface MVMenuView : MVTrackingView
+@end
+
+@implementation MVMenuView
 - (void)drawRect:(NSRect)dirty {
 	NSRect b = self.bounds;
-	CGFloat scale = self.window != nil ? self.window.backingScaleFactor : 1.0;
-	if (scale <= 0) {
-		scale = 1.0;
+	CGFloat scale = [self backingScale];
+	int pw = (int)lround(b.size.width * scale);
+	int ph = (int)lround(b.size.height * scale);
+	uint8_t *buf = pw > 0 && ph > 0 ? calloc((size_t)pw * ph, 4) : NULL;
+	if (buf == NULL) {
+		return;
 	}
+	macviewerGoRenderMenu(self.handle, buf, pw, ph, scale);
+	CGImageRef image = imageTakingRGBA(buf, pw, ph, NO);
+	if (image != NULL) {
+		drawImageFlipped([NSGraphicsContext currentContext].CGContext, image, NSRectToCGRect(b), kCGInterpolationNone);
+		CGImageRelease(image);
+	}
+}
+
+- (void)mouseDown:(NSEvent *)event {
+	NSPoint p = [self localPoint:event];
+	macviewerGoMenuMouseDown(self.handle, p.x, p.y);
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+	NSPoint p = [self localPoint:event];
+	macviewerGoMenuMouseMoved(self.handle, p.x, p.y);
+}
+
+- (void)mouseExited:(NSEvent *)event {
+	macviewerGoMenuMouseExited(self.handle);
+}
+@end
+
+@interface MVView : MVTrackingView
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, NSTimer *> *timers;
+- (instancetype)initWithFrame:(NSRect)frame handle:(uintptr_t)handle image:(CGImageRef)image;
+- (void)stopAllTimers;
+@end
+
+@implementation MVView {
+	CGImageRef _image;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame handle:(uintptr_t)handle image:(CGImageRef)image {
+	self = [super initWithFrame:frame];
+	if (self) {
+		self.handle = handle;
+		_image = CGImageRetain(image);
+		_timers = [NSMutableDictionary dictionary];
+	}
+	return self;
+}
+
+- (void)dealloc {
+	CGImageRelease(_image);
+}
+
+- (BOOL)acceptsFirstResponder {
+	return YES;
+}
+
+- (void)drawRect:(NSRect)dirty {
+	NSRect b = self.bounds;
+	CGFloat scale = [self backingScale];
 	MVPaint p;
 	memset(&p, 0, sizeof p);
 	macviewerGoPaint(self.handle, b.size.width, b.size.height, scale, &p);
@@ -218,18 +302,17 @@ static NSCursor *cursorForKind(int kind) {
 	[colorFromHex(p.backdrop) setFill];
 	NSRectFill(b);
 
-	// 캡션 막대(바탕, 강조선, 구분선, 버튼)는 Go가 화면 배율에 맞는 픽셀로 그린다.
+	// 캡션 막대와 도구 막대(바탕, 강조선, 구분선, 버튼)는 Go가 화면 배율에 맞는 픽셀로 그린다.
 	int pw = (int)lround(b.size.width * scale);
-	int ph = (int)lround(p.capH * scale);
+	int ph = (int)lround(p.headerH * scale);
 	if (pw > 0 && ph > 0) {
 		uint8_t *buf = calloc((size_t)pw * ph, 4);
 		if (buf != NULL) {
-			macviewerGoRenderCaption(self.handle, buf, pw, ph, b.size.width, scale);
-			CGImageRef cap = imageFromRGBA(buf, pw, ph);
-			free(buf);
-			if (cap != NULL) {
-				drawImageFlipped(ctx, cap, CGRectMake(0, 0, b.size.width, p.capH), kCGInterpolationNone);
-				CGImageRelease(cap);
+			macviewerGoRenderHeader(self.handle, buf, pw, ph, b.size.width, scale);
+			CGImageRef header = imageTakingRGBA(buf, pw, ph, NO);
+			if (header != NULL) {
+				drawImageFlipped(ctx, header, CGRectMake(0, 0, b.size.width, p.headerH), kCGInterpolationNone);
+				CGImageRelease(header);
 			}
 		}
 	}
@@ -256,6 +339,12 @@ static NSCursor *cursorForKind(int kind) {
 		drawImageFlipped(ctx, _image, CGRectMake(p.image.x, p.image.y, p.image.w, p.image.h),
 		                 p.smooth ? kCGInterpolationHigh : kCGInterpolationNone);
 	}
+	CGImageRef notes = imageTakingRGBA(p.notes, p.notesW, p.notesH, YES);
+	if (notes != NULL) {
+		drawImageFlipped(ctx, notes, CGRectMake(p.notesRect.x, p.notesRect.y, p.notesRect.w, p.notesRect.h),
+		                 kCGInterpolationNone);
+		CGImageRelease(notes);
+	}
 
 	// 왼쪽·오른쪽·아래 테두리. 위쪽은 캡션 막대 맨 위의 같은 두께 강조선이 맡는다.
 	CGFloat bw = p.border;
@@ -267,29 +356,34 @@ static NSCursor *cursorForKind(int kind) {
 	}
 }
 
-- (NSPoint)localPoint:(NSEvent *)event {
-	return [self convertPoint:event.locationInWindow fromView:nil];
+static int shiftDown(NSEvent *event) {
+	return (event.modifierFlags & NSEventModifierFlagShift) != 0 ? 1 : 0;
 }
 
 - (void)mouseDown:(NSEvent *)event {
 	NSPoint p = [self localPoint:event];
 	double sx, sy;
 	screenMouse(&sx, &sy);
-	int action = macviewerGoMouseDown(self.handle, p.x, p.y, (int)event.clickCount, sx, sy);
+	int action = macviewerGoMouseDown(self.handle, p.x, p.y, (int)event.clickCount, sx, sy, shiftDown(event));
 	if (action == MVMouseDragWindow && self.window != nil) {
 		[self.window performWindowDragWithEvent:event];
 	}
 }
 
 - (void)mouseDragged:(NSEvent *)event {
+	NSPoint p = [self localPoint:event];
 	double sx, sy;
 	screenMouse(&sx, &sy);
-	macviewerGoMouseDragged(self.handle, sx, sy);
+	macviewerGoMouseDragged(self.handle, p.x, p.y, sx, sy, shiftDown(event));
 }
 
 - (void)mouseUp:(NSEvent *)event {
 	NSPoint p = [self localPoint:event];
-	macviewerGoMouseUp(self.handle, p.x, p.y);
+	macviewerGoMouseUp(self.handle, p.x, p.y, shiftDown(event));
+}
+
+- (void)rightMouseDown:(NSEvent *)event {
+	macviewerGoRightMouseDown(self.handle);
 }
 
 - (void)mouseMoved:(NSEvent *)event {
@@ -297,61 +391,94 @@ static NSCursor *cursorForKind(int kind) {
 	macviewerGoMouseMoved(self.handle, p.x, p.y);
 }
 
-- (void)mouseEntered:(NSEvent *)event {
-	[self mouseMoved:event];
-}
-
-- (void)cursorUpdate:(NSEvent *)event {
-	[self mouseMoved:event];
-}
-
 - (void)mouseExited:(NSEvent *)event {
 	macviewerGoMouseExited(self.handle);
 }
 
-// commandFor는 Command만 누른 C, W를 명령으로 바꾼다. 글자가 영문이 아니면(한글 입력 등) 자판 위치로 본다.
-- (int)commandFor:(NSEvent *)event {
-	NSEventModifierFlags flags = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
-	                                                    NSEventModifierFlagOption | NSEventModifierFlagControl);
-	if (event.type != NSEventTypeKeyDown || flags != NSEventModifierFlagCommand) {
-		return 0;
-	}
+// keyLetter는 누른 키를 영문 소문자나 숫자로 돌려준다. 글자가 영문이나 숫자가 아니면(한글 입력 등) 자판 위치로 보고,
+// 단축키에 쓰지 않는 키는 0을 돌려준다.
+static unichar keyLetter(NSEvent *event) {
 	NSString *chars = event.charactersIgnoringModifiers.lowercaseString;
 	unichar ch = chars.length > 0 ? [chars characterAtIndex:0] : 0;
-	if (ch >= 'a' && ch <= 'z') {
-		if (ch == 'c') {
-			return MVKeyCopy;
-		}
-		if (ch == 'w') {
-			return MVKeyClose;
-		}
-		return 0;
+	if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+		return ch;
 	}
-	if (event.keyCode == 8) { // kVK_ANSI_C
-		return MVKeyCopy;
+	switch (event.keyCode) {
+	case 0: return 'a';  // kVK_ANSI_A
+	case 6: return 'z';  // kVK_ANSI_Z
+	case 8: return 'c';  // kVK_ANSI_C
+	case 13: return 'w'; // kVK_ANSI_W
+	case 14: return 'e'; // kVK_ANSI_E
+	case 15: return 'r'; // kVK_ANSI_R
+	case 16: return 'y'; // kVK_ANSI_Y
+	case 18: return '1'; // kVK_ANSI_1
+	case 19: return '2'; // kVK_ANSI_2
+	case 20: return '3'; // kVK_ANSI_3
+	case 31: return 'o'; // kVK_ANSI_O
+	default: return 0;
 	}
-	if (event.keyCode == 13) { // kVK_ANSI_W
-		return MVKeyClose;
-	}
-	return 0;
 }
 
+// commandFor는 누른 키에 해당하는 명령(MVKey*)을 돌려준다.
+- (int)commandFor:(NSEvent *)event {
+	if (event.type != NSEventTypeKeyDown) {
+		return MVKeyNone;
+	}
+	NSEventModifierFlags flags = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+	                                                    NSEventModifierFlagOption | NSEventModifierFlagControl);
+	if (event.keyCode == 53) { // kVK_Escape
+		return flags == 0 ? MVKeyEscape : MVKeyNone;
+	}
+	unichar ch = keyLetter(event);
+	if (flags == NSEventModifierFlagCommand) {
+		switch (ch) {
+		case 'c': return MVKeyCopy;
+		case 'w': return MVKeyClose;
+		case 'z': return MVKeyUndo;
+		case 'y': return MVKeyRedo;
+		default: return MVKeyNone;
+		}
+	}
+	if (flags == (NSEventModifierFlagCommand | NSEventModifierFlagShift)) {
+		return ch == 'z' ? MVKeyRedo : MVKeyNone;
+	}
+	if (flags == 0 || flags == NSEventModifierFlagShift) {
+		switch (ch) {
+		case 'r':
+		case '1': return MVKeyRect;
+		case 'o':
+		case 'e':
+		case '2': return MVKeyEllipse;
+		case 'a':
+		case '3': return MVKeyArrow;
+		default: return MVKeyNone;
+		}
+	}
+	return MVKeyNone;
+}
+
+// performKeyEquivalent:는 Command를 누른 단축키만 맡는다. 나머지 키는 keyDown:으로 온다.
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-	int cmd = [self commandFor:event];
-	if (cmd != 0 && self.window.isKeyWindow) {
-		macviewerGoKey(self.handle, cmd);
-		return YES;
+	if ((event.modifierFlags & NSEventModifierFlagCommand) != 0 && self.window.isKeyWindow) {
+		int cmd = [self commandFor:event];
+		if (cmd != MVKeyNone) {
+			macviewerGoKey(self.handle, cmd);
+			return YES;
+		}
 	}
 	return [super performKeyEquivalent:event];
 }
 
 - (void)keyDown:(NSEvent *)event {
 	int cmd = [self commandFor:event];
-	if (cmd != 0) {
-		macviewerGoKey(self.handle, cmd);
+	if (cmd == MVKeyNone) {
+		[super keyDown:event];
 		return;
 	}
-	[super keyDown:event];
+	// 키를 누르고 있는 동안 도구가 켜졌다 꺼지기를 되풀이하지 않게 한다.
+	if (!event.isARepeat || cmd < MVKeyRect) {
+		macviewerGoKey(self.handle, cmd);
+	}
 }
 
 - (void)stopAllTimers {
@@ -376,9 +503,15 @@ static NSCursor *cursorForKind(int kind) {
 	macviewerGoFocus(panel.handle, 0);
 }
 
+- (void)windowDidMove:(NSNotification *)note {
+	macviewerGoFrameChanged(((MVPanel *)note.object).handle);
+}
+
 - (void)windowDidResize:(NSNotification *)note {
+	MVPanel *panel = note.object;
 	// 둥근 모서리의 그림자를 새 크기에 맞춘다.
-	[(NSWindow *)note.object invalidateShadow];
+	[panel invalidateShadow];
+	macviewerGoFrameChanged(panel.handle);
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification *)note {
@@ -539,13 +672,14 @@ void mvSetPinned(uintptr_t handle, int pinned) {
 	panelFor(handle).level = pinned ? NSFloatingWindowLevel : NSNormalWindowLevel;
 }
 
-int mvCopyImage(uintptr_t handle, double ptW, double ptH) {
+int mvCopyImage(const uint8_t *rgba, int pixW, int pixH, double ptW, double ptH) {
 	@autoreleasepool {
-		MVView *view = viewFor(handle);
-		if (view == nil || view.image == NULL) {
+		CGImageRef image = imageFromRGBA(rgba, pixW, pixH);
+		if (image == NULL) {
 			return 0;
 		}
-		NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:view.image];
+		NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+		CGImageRelease(image);
 		rep.size = NSMakeSize(ptW, ptH);
 		NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 		NSData *tiff = [rep TIFFRepresentation];
@@ -666,4 +800,61 @@ void mvHideTooltip(uintptr_t handle) {
 
 void mvSetCursor(int kind) {
 	[cursorForKind(kind) set];
+}
+
+void mvSetDrawCursor(uintptr_t cursor) {
+	NSCursor *c = (__bridge NSCursor *)(void *)cursor;
+	[(c != nil ? c : [NSCursor crosshairCursor]) set];
+}
+
+int mvOpenMenu(uintptr_t handle, MVRect frame) {
+	@autoreleasepool {
+		MVPanel *owner = panelFor(handle);
+		if (owner == nil || owner.closing) {
+			return 0;
+		}
+		mvCloseMenu(handle);
+		NSRect cf = cocoaFromQuartz(frame);
+		MVMenuPanel *menu = [[MVMenuPanel alloc]
+		    initWithContentRect:cf
+		              styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+		                backing:NSBackingStoreBuffered
+		                  defer:NO];
+		menu.releasedWhenClosed = NO;
+		menu.hidesOnDeactivate = NO;
+		menu.opaque = NO;
+		menu.backgroundColor = [NSColor clearColor];
+		menu.hasShadow = YES;
+
+		MVMenuView *view = [[MVMenuView alloc] initWithFrame:NSMakeRect(0, 0, cf.size.width, cf.size.height)];
+		view.handle = handle;
+		view.wantsLayer = YES;
+		view.layer.cornerRadius = kCornerRadius;
+		view.layer.masksToBounds = YES;
+		menu.contentView = view;
+		owner.styleMenu = menu;
+		[menu setFrame:cf display:NO];
+		// 자식 창은 캡처 창 바로 위에 뜬다. 고정한 캡처 창의 메뉴도 위에 뜨도록 레벨을 맞춘다.
+		[owner addChildWindow:menu ordered:NSWindowAbove];
+		menu.level = owner.level;
+		[menu orderFrontRegardless];
+		[menu displayIfNeeded];
+		[menu invalidateShadow];
+		return 1;
+	}
+}
+
+void mvCloseMenu(uintptr_t handle) {
+	MVPanel *owner = panelFor(handle);
+	MVMenuPanel *menu = owner.styleMenu;
+	if (menu == nil) {
+		return;
+	}
+	owner.styleMenu = nil;
+	[owner removeChildWindow:menu];
+	[menu orderOut:nil];
+}
+
+void mvInvalidateMenu(uintptr_t handle) {
+	[panelFor(handle).styleMenu.contentView setNeedsDisplay:YES];
 }

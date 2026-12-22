@@ -29,7 +29,7 @@ func formatCaptionTitle(id int, capturedAt time.Time, pixW, pixH int, natural bo
 	return fmt.Sprintf("%s · %d%%", prefix, pct)
 }
 
-// tooltipText는 캡션 버튼의 툴팁 문구를 돌려준다. copyFailed가 참이면 복사 실패 표시가 떠 있는 동안
+// tooltipText는 버튼의 툴팁 문구를 돌려준다. copyFailed가 참이면 복사 실패 표시가 떠 있는 동안
 // 복사 버튼의 문구를 바꾼다.
 func tooltipText(btn int, pinned, canReset, copyFailed bool) string {
 	switch btn {
@@ -50,16 +50,46 @@ func tooltipText(btn int, pinned, canReset, copyFailed bool) string {
 		return "Pin always on top"
 	case btnClose:
 		return "Close"
+	case btnRect:
+		return "Rectangle (R)"
+	case btnEllipse:
+		return "Ellipse / Circle (O)"
+	case btnArrow:
+		return "Arrow (A)"
+	case btnColorBase + 0:
+		return "Color: Red"
+	case btnColorBase + 1:
+		return "Color: Amber"
+	case btnColorBase + 2:
+		return "Color: Green"
+	case btnColorBase + 3:
+		return "Color: Sky Blue"
+	case btnColorBase + 4:
+		return "Color: White"
+	case btnStrokeBase + 0:
+		return "Stroke: Thin"
+	case btnStrokeBase + 1:
+		return "Stroke: Medium"
+	case btnStrokeBase + 2:
+		return "Stroke: Thick"
+	case btnUndo:
+		return "Undo (⌘Z)"
+	case btnRedo:
+		return "Redo (⇧⌘Z)"
+	case btnClear:
+		return "Clear all annotations (⌘Z to undo)"
+	case btnStyleMenu:
+		return "Drawing options"
 	}
 	return ""
 }
 
 // paintLayout은 창 하나를 그릴 때 쓰는 배치다. 좌표는 창 왼쪽 위 기준 포인트다.
 type paintLayout struct {
-	capH      float64
-	image     rect   // 그림을 그릴 사각형
-	smooth    bool   // 크기가 달라 고품질 보간으로 그려야 하는지
-	title     string // 캡션 제목. 그릴 자리가 없으면 빈 문자열이다.
+	headerH   float64 // 캡션 막대와 도구 막대를 더한 높이
+	image     rect    // 그림을 그릴 사각형
+	smooth    bool    // 크기가 달라 고품질 보간으로 그려야 하는지
+	title     string  // 캡션 제목. 그릴 자리가 없으면 빈 문자열이다.
 	titleRect rect
 }
 
@@ -80,17 +110,10 @@ type paintInput struct {
 // 보간하지 않는다.
 func computePaintLayout(in paintInput) paintLayout {
 	var out paintLayout
-	out.capH = math.Min(captionHeight, math.Max(in.viewH, 0))
+	out.headerH = math.Min(headerHeight, math.Max(in.viewH, 0))
 
-	dst := computeImageDestRect(in.viewW, in.viewH, in.ptW, in.ptH, captionHeight, borderWidth)
-	natural := isNaturalSize(dst, in.ptW, in.ptH)
-	out.image = dst
-	if natural {
-		// 그림 자리가 원래 크기보다 1포인트까지 작을 수 있다. 그때 왼쪽·위로 밀려 캡션 구분선을 덮지 않게 한다.
-		left := dst.Left + math.Max(0, math.Floor((dst.width()-in.ptW)/2))
-		top := dst.Top + math.Max(0, math.Floor((dst.height()-in.ptH)/2))
-		out.image = rect{Left: left, Top: top, Right: left + in.ptW, Bottom: top + in.ptH}
-	}
+	img, natural := imageRectIn(in.viewW, in.viewH, in.ptW, in.ptH)
+	out.image = img
 	out.smooth = !natural || math.Abs(in.backingScale-in.shotScale) > 0.01
 
 	lay := computeCaptionLayout(in.viewW, in.canReset)
@@ -100,13 +123,13 @@ func computePaintLayout(in paintInput) paintLayout {
 	}
 	shownScale := 0.0
 	if in.ptW > 0 {
-		shownScale = dst.width() / in.ptW
+		shownScale = img.width() / in.ptW
 	}
 	if titleRight-titlePadLeft < compactTitleWidth {
 		out.title = formatCompactCaptionTitle(in.id, in.capturedAt)
 	} else {
 		out.title = formatCaptionTitle(in.id, in.capturedAt, in.pixW, in.pixH, natural, shownScale)
 	}
-	out.titleRect = rect{Left: titlePadLeft, Top: 1, Right: titleRight, Bottom: out.capH - 1}
+	out.titleRect = rect{Left: titlePadLeft, Top: 1, Right: titleRight, Bottom: math.Min(captionHeight, out.headerH) - 1}
 	return out
 }

@@ -5,6 +5,7 @@ package viewer
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"log"
 	"math"
 	"sort"
@@ -13,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/capture"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/win32"
 )
@@ -281,11 +283,8 @@ type Manager struct {
 	nextID  int
 	windows map[uintptr]*Window
 
-	// 마지막으로 고른 색상·두께. 새 캡처 창이 이 값으로 시작하며 configPath에 저장된다.
-	// configPath가 비어 있으면 저장하지 않는다.
-	colorIdx    int
-	strokeIdx   int
-	configPath  string
+	// style은 마지막으로 고른 색상·두께다. 새 캡처 창이 이 값으로 시작한다.
+	style       *annotate.Style
 	onResetFunc func()
 }
 
@@ -335,24 +334,8 @@ func (m *Manager) runReset() {
 // rememberStyle은 어느 창에서든 고른 색상·두께를 기억하고 설정 파일에 저장한다.
 // 바꾸지 않을 값에는 -1을 넘긴다. 저장에 실패하면 log만 남긴다.
 func (m *Manager) rememberStyle(colorIdx, strokeIdx int) {
-	m.mu.Lock()
-	changed := false
-	if colorIdx >= 0 && colorIdx < len(paletteColors) && colorIdx != m.colorIdx {
-		m.colorIdx = colorIdx
-		changed = true
-	}
-	if strokeIdx >= 0 && strokeIdx < len(strokeWidths) && strokeIdx != m.strokeIdx {
-		m.strokeIdx = strokeIdx
-		changed = true
-	}
-	path, c, s := m.configPath, m.colorIdx, m.strokeIdx
-	m.mu.Unlock()
-
-	if !changed {
-		return
-	}
-	if err := saveStyleConfig(path, c, s); err != nil {
-		log.Printf("[viewer] failed to save %s: %v", styleConfigFileName, err)
+	if err := m.style.Set(colorIdx, strokeIdx); err != nil {
+		log.Printf("[viewer] %v", err)
 	}
 }
 
@@ -417,20 +400,17 @@ func (m *Manager) triggerOpenAIChat() {
 // NewManager creates a viewer Manager.
 // 사용자 캐시 디렉터리의 설정 파일에서 마지막 색상·두께 선택을 읽어 새 창의 시작 값으로 쓴다.
 func NewManager(appIcon uintptr, onCountChanged func(count int)) *Manager {
-	return newManager(appIcon, onCountChanged, defaultStyleConfigPath())
+	return newManager(appIcon, onCountChanged, annotate.DefaultStylePath())
 }
 
 // newManager는 색상·두께 선택을 configPath에 저장하는 Manager를 만든다.
 // configPath가 비어 있으면 읽지도 저장하지도 않는다(테스트용).
 func newManager(appIcon uintptr, onCountChanged func(count int), configPath string) *Manager {
-	colorIdx, strokeIdx := loadStyleConfig(configPath, len(paletteColors), len(strokeWidths))
 	return &Manager{
 		appIcon:        appIcon,
 		onCountChanged: onCountChanged,
 		windows:        make(map[uintptr]*Window),
-		colorIdx:       colorIdx,
-		strokeIdx:      strokeIdx,
-		configPath:     configPath,
+		style:          annotate.OpenStyle(configPath),
 	}
 }
 
@@ -574,7 +554,7 @@ func (m *Manager) Snapshots() []CaptureSnapshot {
 			CapturedAt: w.capturedAt,
 			Width:      w.imgW,
 			Height:     w.imgH,
-			ShapeCount: len(w.shapes),
+			ShapeCount: w.notes.Len(),
 			Window:     w,
 			ExportPNG:  w.frozenPNGExporter(),
 		})
@@ -607,7 +587,7 @@ func (m *Manager) Open(shot *capture.Shot) (*Window, error) {
 	m.mu.Lock()
 	m.nextID++
 	id := m.nextID
-	startColorIdx, startStrokeIdx := m.colorIdx, m.strokeIdx
+	startColorIdx, startStrokeIdx := m.style.Get()
 	existingHWNDs := make([]uintptr, 0, len(m.windows))
 	for hwnd := range m.windows {
 		existingHWNDs = append(existingHWNDs, hwnd)
@@ -627,7 +607,7 @@ func (m *Manager) Open(shot *capture.Shot) (*Window, error) {
 		pinned:     false,
 		focused:    true,
 		dpi:        96,
-		activeTool: toolRect,
+		activeTool: annotate.ToolRect,
 		colorIdx:   startColorIdx,
 		strokeIdx:  startStrokeIdx,
 	}
@@ -765,12 +745,10 @@ type Window struct {
 	tooltip       *hoverTooltip
 
 	// Annotation state
-	activeTool     Tool
+	activeTool     annotate.Tool
 	colorIdx       int
 	strokeIdx      int
-	shapes         []Shape
-	undoStack      []historyOp
-	redoStack      []historyOp
+	notes          annotate.History
 	drawing        bool
 	dragStartX     float64
 	dragStartY     float64
@@ -793,14 +771,6 @@ type Window struct {
 	sizingStart win32.Rect
 }
 
-// historyOp은 실행 취소·다시 실행의 한 단계다. 도형 하나를 추가한 동작이거나(clear=false),
-// 모든 주석을 한 번에 지운 동작(clear=true)이다.
-type historyOp struct {
-	clear   bool
-	shape   Shape   // clear=false: 추가된 도형
-	cleared []Shape // clear=true: 지워진 도형 전체(지우기 직전 순서 그대로)
-}
-
 // ID returns the 1-based capture number assigned when this window was opened.
 func (w *Window) ID() int { return w.id }
 
@@ -811,14 +781,10 @@ func (w *Window) HWND() uintptr { return w.hwnd }
 func (w *Window) IsPinned() bool { return w.pinned }
 
 // ActiveTool returns the currently active annotation tool.
-func (w *Window) ActiveTool() Tool { return w.activeTool }
+func (w *Window) ActiveTool() annotate.Tool { return w.activeTool }
 
 // Shapes returns a copy of the committed annotation shapes.
-func (w *Window) Shapes() []Shape {
-	out := make([]Shape, len(w.shapes))
-	copy(out, w.shapes)
-	return out
-}
+func (w *Window) Shapes() []annotate.Shape { return w.notes.Snapshot() }
 
 // SetPinned toggles always-on-top state for this capture window.
 func (w *Window) SetPinned(pinned bool) {
@@ -845,9 +811,9 @@ func drawCursor(dpi int32) uintptr {
 }
 
 // ExportPNGBytes encodes the full-resolution screenshot with all annotations and numbered badges as PNG.
-// 배지 크기는 창의 현재 화면 표시 배율을 따른다(exportBadgeRadius 참고).
+// 배지 크기는 창의 현재 화면 표시 배율을 따른다(annotate.ExportBadgeRadius 참고).
 func (w *Window) ExportPNGBytes() ([]byte, error) {
-	return encodeAnnotatedPNG(w.origPixels, w.imgW, w.imgH, w.shapes, w.displayScale())
+	return encodeAnnotatedPNG(w.origPixels, w.imgW, w.imgH, w.notes.Shapes(), w.displayScale())
 }
 
 // frozenPNGExporter는 호출 시점의 주석 복사본과 표시 배율로 묶인 PNG 내보내기 함수를 돌려준다.
@@ -878,10 +844,8 @@ func (w *Window) displayScale() float64 {
 }
 
 // addShape는 새 주석을 확정하고 다시 실행 기록을 비운다.
-func (w *Window) addShape(s Shape) {
-	w.shapes = append(w.shapes, s)
-	w.undoStack = append(w.undoStack, historyOp{shape: s})
-	w.redoStack = nil
+func (w *Window) addShape(s annotate.Shape) {
+	w.notes.Add(s)
 	w.historyChanged()
 }
 
@@ -896,10 +860,10 @@ func (w *Window) historyChanged() {
 	}
 }
 
-// SetTool activates next (or deactivates it to toolNone if next is already active).
-func (w *Window) SetTool(next Tool) {
+// SetTool activates next (or deactivates it to annotate.ToolNone if next is already active).
+func (w *Window) SetTool(next annotate.Tool) {
 	if next == w.activeTool {
-		next = toolNone
+		next = annotate.ToolNone
 	}
 	if w.drawing {
 		w.drawing = false
@@ -912,56 +876,35 @@ func (w *Window) SetTool(next Tool) {
 }
 
 // CanUndo는 되돌릴 동작(도형 추가 또는 전체 지우기)이 있는지 알려 준다.
-func (w *Window) CanUndo() bool { return len(w.undoStack) > 0 }
+func (w *Window) CanUndo() bool { return w.notes.CanUndo() }
 
 // CanRedo는 다시 실행할 취소된 동작이 있는지 알려 준다.
-func (w *Window) CanRedo() bool { return len(w.redoStack) > 0 }
+func (w *Window) CanRedo() bool { return w.notes.CanRedo() }
 
 // Undo는 가장 최근 동작을 되돌린다. 마지막으로 추가한 도형을 지우거나,
 // 마지막 전체 지우기로 지워진 주석을 모두 되살린다.
 func (w *Window) Undo() bool {
-	n := len(w.undoStack)
-	if n == 0 {
+	if !w.notes.Undo() {
 		return false
 	}
-	op := w.undoStack[n-1]
-	w.undoStack = w.undoStack[:n-1]
-	if op.clear {
-		w.shapes = append([]Shape(nil), op.cleared...)
-	} else if len(w.shapes) > 0 {
-		w.shapes = w.shapes[:len(w.shapes)-1]
-	}
-	w.redoStack = append(w.redoStack, op)
 	w.historyChanged()
 	return true
 }
 
 // Redo는 가장 최근에 취소한 동작을 다시 적용한다.
 func (w *Window) Redo() bool {
-	n := len(w.redoStack)
-	if n == 0 {
+	if !w.notes.Redo() {
 		return false
 	}
-	op := w.redoStack[n-1]
-	w.redoStack = w.redoStack[:n-1]
-	if op.clear {
-		w.shapes = nil
-	} else {
-		w.shapes = append(w.shapes, op.shape)
-	}
-	w.undoStack = append(w.undoStack, op)
 	w.historyChanged()
 	return true
 }
 
 // ClearShapes는 이 창의 모든 주석을 하나의 실행 취소 가능한 동작으로 지운다.
 func (w *Window) ClearShapes() bool {
-	if len(w.shapes) == 0 {
+	if !w.notes.Clear() {
 		return false
 	}
-	w.undoStack = append(w.undoStack, historyOp{clear: true, cleared: append([]Shape(nil), w.shapes...)})
-	w.shapes = nil
-	w.redoStack = nil
 	w.historyChanged()
 	return true
 }
@@ -969,7 +912,7 @@ func (w *Window) ClearShapes() bool {
 // CopyToClipboard copies the full-resolution image with all committed annotations to the Windows clipboard.
 // 성공하면 복사 버튼에 1.2초 동안 체크를, 실패하면 빨간 X를 표시한다.
 func (w *Window) CopyToClipboard() error {
-	composed := composeAnnotatedPixels(w.origPixels, w.imgW, w.imgH, w.shapes, w.displayScale())
+	composed := composeAnnotated(w.origPixels, w.imgW, w.imgH, w.notes.Shapes(), w.displayScale())
 	err := copyBGRAAsClipboardDIB(w.hwnd, composed, w.imgW, w.imgH)
 	w.copiedFeedback = err == nil
 	w.copyFailed = err != nil
@@ -998,34 +941,34 @@ func (w *Window) minImageHeight() int32 { return win32.ScaleDPI(baseMinImageHeig
 func (w *Window) minWinWidth() int32    { return win32.ScaleDPI(baseMinWinWidth, w.dpi) }
 func (w *Window) upscaleTarget() int32  { return win32.ScaleDPI(baseUpscaleTarget, w.dpi) }
 
-func (w *Window) activeColor() rgba {
-	if w.colorIdx < 0 || w.colorIdx >= len(paletteColors) {
-		return paletteColors[0]
+func (w *Window) activeColor() color.NRGBA {
+	if w.colorIdx < 0 || w.colorIdx >= len(annotate.Palette) {
+		return annotate.Palette[0]
 	}
-	return paletteColors[w.colorIdx]
+	return annotate.Palette[w.colorIdx]
 }
 
 func (w *Window) activeStroke() float64 {
-	if w.strokeIdx < 0 || w.strokeIdx >= len(strokeWidths) {
-		return strokeWidths[1]
+	if w.strokeIdx < 0 || w.strokeIdx >= len(annotate.StrokeWidths) {
+		return annotate.StrokeWidths[1]
 	}
-	return strokeWidths[w.strokeIdx]
+	return annotate.StrokeWidths[w.strokeIdx]
 }
 
-func (w *Window) currentPreviewShape() *Shape {
+func (w *Window) currentPreviewShape() *annotate.Shape {
 	if !w.drawing {
 		return nil
 	}
-	kind, ok := toolToShapeKind(w.activeTool)
+	kind, ok := w.activeTool.Kind()
 	if !ok {
 		return nil
 	}
-	s := MakeDraggedShape(
+	s := annotate.Dragged(
 		kind,
 		w.dragStartX, w.dragStartY,
 		w.dragCurX, w.dragCurY,
 		w.dragShift,
-		w.imgW, w.imgH,
+		int(w.imgW), int(w.imgH),
 		w.activeColor(),
 		w.activeStroke(),
 	)
@@ -1157,7 +1100,7 @@ func (w *Window) controlAt(x, y, clientW int32) (int, win32.Rect, bool) {
 	}
 	tbH := w.toolbarHeight()
 	if tbH > 0 && y >= capH && y < capH+tbH {
-		lay := computeToolbarLayout(clientW, capH, tbH, w.dpi, w.CanUndo(), w.CanRedo(), len(w.shapes) > 0)
+		lay := computeToolbarLayout(clientW, capH, tbH, w.dpi, w.CanUndo(), w.CanRedo(), w.notes.Len() > 0)
 		for _, item := range lay.items {
 			if x >= item.rect.Left && x < item.rect.Right && y >= item.rect.Top && y < item.rect.Bottom {
 				return item.id, item.rect, item.enabled
@@ -1206,11 +1149,11 @@ func (w *Window) executeButton(btn int) {
 	case btn == btnClose:
 		procDestroyWindow.Call(w.hwnd)
 	case btn == btnRect:
-		w.SetTool(toolRect)
+		w.SetTool(annotate.ToolRect)
 	case btn == btnEllipse:
-		w.SetTool(toolEllipse)
+		w.SetTool(annotate.ToolEllipse)
 	case btn == btnArrow:
-		w.SetTool(toolArrow)
+		w.SetTool(annotate.ToolArrow)
 	case btn == btnResetNum:
 		if w.mgr != nil {
 			// 핸들러(또는 ResetNumbering)가 이 창을 포함한 모든 캡처 창을 닫는다.
@@ -1222,13 +1165,13 @@ func (w *Window) executeButton(btn int) {
 				procInvalidateRect.Call(w.hwnd, 0, 0)
 			}
 		}
-	case btn >= btnColorBase && btn < btnColorBase+len(paletteColors):
+	case btn >= btnColorBase && btn < btnColorBase+len(annotate.Palette):
 		w.colorIdx = btn - btnColorBase
 		if w.mgr != nil {
 			w.mgr.rememberStyle(w.colorIdx, -1)
 		}
 		procInvalidateRect.Call(w.hwnd, 0, 0)
-	case btn >= btnStrokeBase && btn < btnStrokeBase+len(strokeWidths):
+	case btn >= btnStrokeBase && btn < btnStrokeBase+len(annotate.StrokeWidths):
 		w.strokeIdx = btn - btnStrokeBase
 		if w.mgr != nil {
 			w.mgr.rememberStyle(-1, w.strokeIdx)
@@ -1404,7 +1347,7 @@ func (w *Window) paintSized(hdc uintptr, cw, ch int32) {
 			strokeIdx:  w.strokeIdx,
 			canUndo:    w.CanUndo(),
 			canRedo:    w.CanRedo(),
-			canClear:   len(w.shapes) > 0,
+			canClear:   w.notes.Len() > 0,
 			hoverBtn:   w.hoverBtn,
 			pressedBtn: w.pressedBtn,
 			menuOpen:   w.styleMenuOpen(),
@@ -1414,8 +1357,9 @@ func (w *Window) paintSized(hdc uintptr, cw, ch int32) {
 	w.refreshStyleMenu()
 
 	// 6. Composite anti-aliased vector shapes + live drag preview clipped to dstRect
-	if (len(w.shapes) > 0 || w.drawing) && dstRect.Width() > 0 && dstRect.Height() > 0 {
-		renderShapesBGRA(backSlice, int(cw), int(ch), dstRect, w.imgW, w.imgH, w.shapes, w.currentPreviewShape(), 0)
+	if (w.notes.Len() > 0 || w.drawing) && dstRect.Width() > 0 && dstRect.Height() > 0 {
+		annotate.Render(bgraCanvas(backSlice, int(cw), int(ch)), imageRect(dstRect), int(w.imgW), int(w.imgH), w.notes.Shapes(),
+			annotate.Options{Preview: w.currentPreviewShape()})
 	}
 
 	// 7. 왼쪽·오른쪽·아래에 테두리(베젤)를 그려 밝은 그림도 경계가 또렷하게 보이게 한다. 위쪽은 캡션 막대 맨 위의
@@ -1935,7 +1879,7 @@ func viewerWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		case wmSetCursor:
 			hit := lParam & 0xFFFF
 			if hit == htClient {
-				if w.activeTool != toolNone {
+				if w.activeTool != annotate.ToolNone {
 					var pt point
 					procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 					procScreenToClient.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
@@ -1979,8 +1923,8 @@ func viewerWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 					procInvalidateRect.Call(hwnd, 0, 0)
 					return 0
 				}
-				if w.activeTool != toolNone {
-					w.SetTool(toolNone)
+				if w.activeTool != annotate.ToolNone {
+					w.SetTool(annotate.ToolNone)
 					return 0
 				}
 			case ctrl && vk == 'Z':
@@ -1999,13 +1943,13 @@ func viewerWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				}
 				return 0
 			case !ctrl && (vk == 'R' || vk == '1'):
-				w.SetTool(toolRect)
+				w.SetTool(annotate.ToolRect)
 				return 0
 			case !ctrl && (vk == 'O' || vk == 'E' || vk == '2'):
-				w.SetTool(toolEllipse)
+				w.SetTool(annotate.ToolEllipse)
 				return 0
 			case !ctrl && (vk == 'A' || vk == '3'):
-				w.SetTool(toolArrow)
+				w.SetTool(annotate.ToolArrow)
 				return 0
 			}
 
@@ -2042,7 +1986,7 @@ func viewerWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 
 			if w.drawing {
 				dstRect := ComputeImageDestRect(rc.Width(), rc.Height(), w.imgW, w.imgH, w.headerHeight(), w.borderWidth())
-				w.dragCurX, w.dragCurY = ClientToImagePoint(x, y, dstRect, w.imgW, w.imgH)
+				w.dragCurX, w.dragCurY = clientToImagePoint(x, y, dstRect, w.imgW, w.imgH)
 				w.dragShift = (wParam & mkShift) != 0
 				procInvalidateRect.Call(hwnd, 0, 0)
 				return 0
@@ -2108,10 +2052,10 @@ func viewerWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				return 0
 			}
 
-			if w.activeTool != toolNone {
+			if w.activeTool != annotate.ToolNone {
 				dstRect := ComputeImageDestRect(rc.Width(), rc.Height(), w.imgW, w.imgH, w.headerHeight(), w.borderWidth())
 				if pointInRect(x, y, dstRect) {
-					ix, iy := ClientToImagePoint(x, y, dstRect, w.imgW, w.imgH)
+					ix, iy := clientToImagePoint(x, y, dstRect, w.imgW, w.imgH)
 					w.drawing = true
 					w.dragStartX, w.dragStartY = ix, iy
 					w.dragCurX, w.dragCurY = ix, iy
@@ -2128,11 +2072,11 @@ func viewerWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				var rc win32.Rect
 				procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 				dstRect := ComputeImageDestRect(rc.Width(), rc.Height(), w.imgW, w.imgH, w.headerHeight(), w.borderWidth())
-				w.dragCurX, w.dragCurY = ClientToImagePoint(x, y, dstRect, w.imgW, w.imgH)
+				w.dragCurX, w.dragCurY = clientToImagePoint(x, y, dstRect, w.imgW, w.imgH)
 				w.dragShift = (wParam & mkShift) != 0
 
 				if preview := w.currentPreviewShape(); preview != nil {
-					if math.Hypot(preview.X1-preview.X0, preview.Y1-preview.Y0) >= 3.0 {
+					if preview.Diagonal() >= annotate.MinDrag {
 						w.addShape(*preview)
 					}
 				}

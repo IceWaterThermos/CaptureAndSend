@@ -40,9 +40,10 @@ The script also works over SSH as long as that user is logged in at the Mac. The
 
 Some paths are driven directly by the tests rather than through real input, so try them by hand when you change them:
 
-- the app coming to the front and keys reaching the key window (`[NSApp activate]`, ⌘C and ⌘W through `performKeyEquivalent:`, Esc on the overlay), and the caption color when the key window changes
+- the app coming to the front and keys reaching the key window (`[NSApp activate]`, ⌘C, ⌘W, ⌘Z and ⇧⌘Z through `performKeyEquivalent:`, Esc on the overlay), and the caption color when the key window changes
 - a real ⌘⇧A key press reaching the Carbon hotkey handler
-- hover and tooltips from the mouse tracking area, and cursor shapes
+- hover and tooltips from the mouse tracking areas of the capture window and the ⋮ menu, and cursor shapes (the green cross over the image while a drawing tool is on)
+- **Open at Login** really registering the app and starting it at the next sign-in (the GUI test build uses a stand-in and never changes the login items)
 - edge resizing and caption dragging with the real pointer
 - the overlay hint following the real pointer to another display, and a real screen freeze (ScreenCaptureKit)
 - keys going back to the app you were using after the last capture window closes, and a capture taken over a full-screen app opening on that screen

@@ -4,7 +4,6 @@ package viewer
 
 import (
 	"bytes"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/capture"
 )
 
@@ -33,8 +33,8 @@ func makeTestShot(x, y, w, h int32) *capture.Shot {
 	}
 }
 
-func testRectShape(i int) Shape {
-	return Shape{Kind: shapeRect, X0: float64(10 + i*5), Y0: 12, X1: float64(70 + i*5), Y1: 60, Color: paletteColors[0], Stroke: 4}
+func testRectShape(i int) annotate.Shape {
+	return annotate.Shape{Kind: annotate.KindRect, X0: float64(10 + i*5), Y0: 12, X1: float64(70 + i*5), Y1: 60, Color: annotate.Palette[0], Stroke: 4}
 }
 
 func TestStylePersistsAcrossWindowsAndRestarts(t *testing.T) {
@@ -49,7 +49,7 @@ func TestStylePersistsAcrossWindowsAndRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open(1): %v", err)
 	}
-	if w1.colorIdx != defaultColorIndex || w1.strokeIdx != defaultStrokeIndex {
+	if w1.colorIdx != 0 || w1.strokeIdx != 1 {
 		t.Fatalf("first window should start with defaults, got color=%d stroke=%d", w1.colorIdx, w1.strokeIdx)
 	}
 
@@ -137,7 +137,7 @@ func TestImageSinkGetsNewCapturesAndEdits(t *testing.T) {
 		t.Fatalf("export: %v", err)
 	}
 
-	w.addShape(Shape{Kind: shapeRect, X0: 10, Y0: 10, X1: 80, Y1: 60, Color: paletteColors[0], Stroke: 4})
+	w.addShape(annotate.Shape{Kind: annotate.KindRect, X0: 10, Y0: 10, X1: 80, Y1: 60, Color: annotate.Palette[0], Stroke: 4})
 	if len(calls) != 2 || calls[1].id != w.ID() || !calls[1].edited {
 		t.Fatalf("calls after an edit = %+v", calls)
 	}
@@ -393,73 +393,6 @@ func TestToolbarEnablesUndoAfterClearEvenWithNoShapes(t *testing.T) {
 				t.Fatalf("button %d must be disabled", it.id)
 			}
 		}
-	}
-}
-
-func TestExportBadgeRadiusKeepsOnScreenProportion(t *testing.T) {
-	cases := []struct {
-		scale float64
-		want  float64
-	}{
-		{1, 9.5},
-		{0, 9.5},
-		{-3, 9.5},
-		{math.NaN(), 9.5},
-		{math.Inf(1), 9.5},
-		{2, 8},     // 화면 반지름 16(상한) / 2
-		{0.5, 17},  // 화면 반지름 8.5(하한) / 0.5
-		{1.2, 9.5}, // 비례 구간: 화면 반지름 11.4 / 1.2
-		{0.25, 34}, // 8.5 / 0.25
-		{4, 4},     // 16 / 4
-		{0.9, 9.5}, // 비례 구간
-		{0.8, 8.5 / 0.8},
-	}
-	for _, c := range cases {
-		if got := exportBadgeRadius(c.scale); math.Abs(got-c.want) > 1e-9 {
-			t.Errorf("exportBadgeRadius(%v) = %v, want %v", c.scale, got, c.want)
-		}
-	}
-	for _, s := range []float64{0.1, 0.3, 0.5, 0.8, 1, 1.5, 2, 3, 5} {
-		if onScreen := exportBadgeRadius(s) * s; onScreen < 8.5-1e-9 || onScreen > 16+1e-9 {
-			t.Errorf("scale %v: badge on screen would be %v px, outside [8.5, 16]", s, onScreen)
-		}
-		if math.Abs(exportBadgeRadius(s)*s-screenBadgeRadius(s)) > 1e-9 {
-			t.Errorf("scale %v: export radius * scale must equal the on-screen radius", s)
-		}
-	}
-}
-
-func TestComposeAnnotatedPixelsBadgeFollowsDisplayScale(t *testing.T) {
-	const w, h = 320, 220
-	pix := make([]byte, w*h*4)
-	for i := 0; i < len(pix); i += 4 {
-		pix[i+0], pix[i+1], pix[i+2], pix[i+3] = 0x20, 0x20, 0x20, 0xFF
-	}
-	shapes := []Shape{{Kind: shapeRect, X0: 100, Y0: 80, X1: 220, Y1: 160, Color: paletteColors[0], Stroke: 4}}
-
-	changed := func(scale float64) int {
-		out := composeAnnotatedPixels(pix, w, h, shapes, scale)
-		n := 0
-		for i := 0; i < len(out); i += 4 {
-			if out[i] != pix[i] || out[i+1] != pix[i+1] || out[i+2] != pix[i+2] {
-				n++
-			}
-		}
-		return n
-	}
-	small, normal, large := changed(2), changed(1), changed(0.5)
-	if !(small < normal && normal < large) {
-		t.Fatalf("badge area must grow as the on-screen scale shrinks: scale2=%d scale1=%d scale0.5=%d", small, normal, large)
-	}
-	if got := changed(0); got != normal {
-		t.Fatalf("non-positive scale must behave as 1: got %d want %d", got, normal)
-	}
-	// 도형 자체(테두리)는 배율과 무관하게 같아야 한다: 배지 영역 밖의 픽셀을 비교한다.
-	a := composeAnnotatedPixels(pix, w, h, shapes, 2)
-	b := composeAnnotatedPixels(pix, w, h, shapes, 0.5)
-	probe := (160*w + 160) * 4 // 아래쪽 가로 변 중앙
-	if !bytes.Equal(a[probe:probe+4], b[probe:probe+4]) {
-		t.Fatal("stroke pixels must not depend on the display scale")
 	}
 }
 

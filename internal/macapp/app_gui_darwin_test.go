@@ -317,6 +317,9 @@ func checkMenu(t *testing.T, s MenuState, got []gtMenuItem) {
 		if g.Enabled != w.Enabled {
 			t.Errorf("item %d (%s): enabled = %v, want %v", i, w.Title, g.Enabled, w.Enabled)
 		}
+		if g.Checked != w.Checked {
+			t.Errorf("item %d (%s): checked = %v, want %v", i, w.Title, g.Checked, w.Checked)
+		}
 		if g.Tag != w.Cmd {
 			t.Errorf("item %d (%s): tag = %d, want %d", i, w.Title, g.Tag, w.Cmd)
 		}
@@ -350,6 +353,12 @@ func TestGUIMenuReflectsState(t *testing.T) {
 		{OpenCount: 1, NextNumber: 2, HotkeyRegistered: true},
 		{OpenCount: 12, NextNumber: 30, HotkeyRegistered: true},
 		{NextNumber: 5, HotkeyRegistered: true},
+		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemOff},
+		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemOn},
+		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemNeedsApproval},
+		// 켜짐에서 꺼짐으로 바뀌면 체크가 사라진다.
+		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemOn},
+		{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemOff},
 		{OpenCount: 2},
 	}
 	for i, s := range states {
@@ -381,7 +390,7 @@ func TestGUIMenuReflectsState(t *testing.T) {
 // 차례)에 불린다.
 func TestGUIMenuCommand(t *testing.T) {
 	h := primaryApp(t)
-	h.setState(MenuState{OpenCount: 2, NextNumber: 3, HotkeyRegistered: true})
+	h.setState(MenuState{OpenCount: 2, NextNumber: 3, HotkeyRegistered: true, LoginItem: LoginItemOn})
 	macguitest.OnMain(func() { gtOpenMenu(300 * time.Millisecond) })
 
 	items := onMainItems()
@@ -395,7 +404,7 @@ func TestGUIMenuCommand(t *testing.T) {
 		return -1
 	}
 
-	for _, cmd := range []int{CmdCapture, CmdCloseAll, CmdResetNumber, CmdExit} {
+	for _, cmd := range []int{CmdCapture, CmdCloseAll, CmdResetNumber, CmdAutoStart, CmdExit} {
 		var calledInside int
 		// index는 실패하면 t.Fatalf를 부르므로 메인 스레드 밖에서 구한다.
 		i := index(cmd)
@@ -435,6 +444,68 @@ func TestGUIMenuCommand(t *testing.T) {
 	macguitest.Settle(100 * time.Millisecond)
 	if n := len(h.commands); n != 0 {
 		t.Errorf("separators and the status line fired %d commands, want 0", n)
+	}
+}
+
+// 로그인 항목을 켜고 끄고, 실패와 승인 필요 상태를 읽는다. guitest 빌드의 가짜를 쓰므로 실제 로그인 항목은
+// 건드리지 않고 시스템 설정도 열지 않는다.
+func TestGUILoginItem(t *testing.T) {
+	h := primaryApp(t)
+	defer macguitest.OnMain(func() { GTSetLoginItem(GTLoginItem{State: LoginItemOff}) })
+
+	cases := []struct {
+		name    string
+		fake    GTLoginItem
+		on      bool
+		want    LoginItemState // 부른 뒤의 상태
+		wantErr string
+		calls   GTLoginCalls
+	}{
+		{"turn on", GTLoginItem{State: LoginItemOff}, true, LoginItemOn, "", GTLoginCalls{Register: 1}},
+		{"turn off", GTLoginItem{State: LoginItemOn}, false, LoginItemOff, "", GTLoginCalls{Unregister: 1}},
+		{"turn on, needs approval", GTLoginItem{State: LoginItemOff, After: LoginItemNeedsApproval}, true,
+			LoginItemNeedsApproval, "", GTLoginCalls{Register: 1}},
+		{"turn on fails", GTLoginItem{State: LoginItemOff, Err: "Operation not permitted"}, true, LoginItemOff,
+			"couldn't turn on open at login: Operation not permitted", GTLoginCalls{Register: 1}},
+		{"turn off fails", GTLoginItem{State: LoginItemOn, Err: "Operation not permitted"}, false, LoginItemOn,
+			"couldn't turn off open at login: Operation not permitted", GTLoginCalls{Unregister: 1}},
+	}
+	for _, tc := range cases {
+		var (
+			before, after LoginItemState
+			err           error
+			calls         GTLoginCalls
+		)
+		macguitest.OnMain(func() {
+			GTSetLoginItem(tc.fake)
+			before = h.app.LoginItem()
+			err = h.app.SetLoginItem(tc.on)
+			after = h.app.LoginItem()
+			calls = GTLoginItemCalls()
+		})
+		if before != tc.fake.State || after != tc.want {
+			t.Errorf("%s: state %d -> %d, want %d -> %d", tc.name, before, after, tc.fake.State, tc.want)
+		}
+		gotErr := ""
+		if err != nil {
+			gotErr = err.Error()
+		}
+		if gotErr != tc.wantErr {
+			t.Errorf("%s: error = %q, want %q", tc.name, gotErr, tc.wantErr)
+		}
+		if calls != tc.calls {
+			t.Errorf("%s: calls = %+v, want %+v", tc.name, calls, tc.calls)
+		}
+	}
+
+	var calls GTLoginCalls
+	macguitest.OnMain(func() {
+		GTSetLoginItem(GTLoginItem{State: LoginItemNeedsApproval})
+		h.app.OpenLoginItemsSettings()
+		calls = GTLoginItemCalls()
+	})
+	if want := (GTLoginCalls{OpenSettings: 1}); calls != want {
+		t.Errorf("OpenLoginItemsSettings: calls = %+v, want %+v", calls, want)
 	}
 }
 

@@ -446,6 +446,10 @@ void maccapture_set_cursor(const unsigned char *pix1x, int size1x, const unsigne
 	gCursor = [[NSCursor alloc] initWithImage:img hotSpot:NSMakePoint(hotspot, hotspot)];
 }
 
+uintptr_t maccapture_cursor(void) {
+	return (uintptr_t)(__bridge void *)gCursor;
+}
+
 // MCCollectDisplays는 화면 정보를 NSScreen.screens 순서로 모은다. 메인 스레드에서 부른다.
 static NSMutableArray<MCDisplay *> *MCCollectDisplays(void) {
 	NSMutableArray<MCDisplay *> *displays = [NSMutableArray array];

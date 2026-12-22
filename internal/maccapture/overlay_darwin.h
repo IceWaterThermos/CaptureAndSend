@@ -25,6 +25,8 @@ void maccapture_request_access(void);
 // RGBA 그림이고, hotspot은 포인트 단위다. 메인 스레드에서 부른다.
 void maccapture_set_cursor(const unsigned char *pix1x, int size1x, const unsigned char *pix2x, int size2x,
                            double hotspot);
+// maccapture_cursor는 maccapture_set_cursor로 만든 커서(NSCursor *)를 돌려준다. 없으면 0이다.
+uintptr_t maccapture_cursor(void);
 // maccapture_freeze는 모든 디스플레이를 비동기로 찍고, 끝나면 메인 스레드에서
 // maccaptureGoFreezeDone(gen, ...)을 부른다. Go가 1을 돌려주면 오버레이를 띄운다. macOS가 10초 안에 결과를 주지
 // 않으면 실패로 끝낸다.

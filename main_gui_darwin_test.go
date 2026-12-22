@@ -7,13 +7,18 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/capstore"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/macapp"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/maccapture"
@@ -24,7 +29,8 @@ import (
 // 화면 테스트다. build/macos/guitest.sh로 돌린다. 모든 테스트가 앱 하나와 임시 HOME 하나를 함께 쓴다.
 //
 // 화면 기록 권한 창이 뜨지 않도록 startCapture와 requestCapture는 부르지 않는다. 영역을 고른 결과는
-// onRegionSelected에 만든 그림을 직접 넣어 흉내 낸다. Finder와 편집기를 여는 메뉴 명령도 부르지 않는다.
+// onRegionSelected에 만든 그림을 직접 넣어 흉내 낸다. Finder와 편집기를 여는 메뉴 명령도 부르지 않는다. 로그인
+// 항목은 guitest 빌드의 가짜를 쓰므로 실제 로그인 항목은 바뀌지 않고 시스템 설정도 열리지 않는다.
 
 const viewerClass = "MVPanel"
 
@@ -292,7 +298,7 @@ func TestGUIAppIsReadyAfterStart(t *testing.T) {
 	if retention != 7*24*time.Hour {
 		t.Errorf("retention = %v, want 7 days", retention)
 	}
-	if st != (macapp.MenuState{OpenCount: 0, NextNumber: 1, HotkeyRegistered: true}) {
+	if st != (macapp.MenuState{OpenCount: 0, NextNumber: 1, HotkeyRegistered: true, LoginItem: macapp.LoginItemOff}) {
 		t.Errorf("menu state = %+v, want no open captures, next #1, hotkey registered", st)
 	}
 	if n := len(viewerWindows()); n != 0 {
@@ -388,12 +394,13 @@ func TestGUIResetButtonOnCaptureWindow(t *testing.T) {
 
 	wins := viewerWindows()
 	w := wins[0]
-	// 캡션 막대 오른쪽부터 [Reset #1] | [Copy] [Pin] [Close]가 놓인다. Close 32, Pin 32, Copy 28, 구분선 7,
-	// Reset 28pt이므로 Reset 버튼의 가운데는 오른쪽 가장자리에서 113pt, 위에서 15pt 자리다.
-	if w.Frame.W < 172 {
+	// 캡션 막대에는 [Reset #1] | [Rect] [Ellipse] [Arrow] | [Copy] [Pin] [Close]가 오른쪽에 붙어 놓인다. Close 32,
+	// Pin 32, Copy 28, 구분선 7, 도구 28씩 셋, 구분선 7, Reset 28pt이므로 Reset 버튼의 가운데는 오른쪽 가장자리에서
+	// 204pt, 위에서 15pt 자리다.
+	if w.Frame.W < 262 {
 		t.Fatalf("capture window is %v wide, too narrow for the Reset #1 button", w.Frame.W)
 	}
-	if !macguitest.Click(w.Number, w.Frame.W-113, 15, 1) {
+	if !macguitest.Click(w.Number, w.Frame.W-204, 15, 1) {
 		t.Fatal("click on the Reset #1 button was not delivered")
 	}
 	waitViewerWindows(t, 0)
@@ -441,6 +448,205 @@ func TestGUIInvalidShotsOpenNoWindow(t *testing.T) {
 	}
 	if dir, err := ctrl.store.FolderToOpen(); err != nil || dir != ctrl.store.Base() {
 		t.Errorf("a refresh folder %s exists after invalid shots", dir)
+	}
+}
+
+// 캡처 창에 주석을 그리면 저장한 그림이 주석이 든 그림으로 바뀌고, 실행 취소하면 원본으로 돌아온다. 그린 직후 창을
+// 닫아도 주석은 저장된다.
+func TestGUIAnnotationsReachTheSavedImage(t *testing.T) {
+	freshStart(t)
+	a := patternShot(400, 240, 1, 300, 250, 13)
+	selectRegions(a)
+	waitViewerWindows(t, 1)
+	path := filepath.Join(waitSaved(t, 1), "01.png")
+	checkSavedPNG(t, path, a)
+	win := viewerWindows()[0]
+
+	// 그림은 창의 (2, 62)에서 시작한다(테두리 2, 캡션 30, 도구 막대 32pt). 새 창은 사각형 도구로 시작하고 처음 색은
+	// 빨강이다.
+	draw := func() {
+		t.Helper()
+		if !macguitest.Drag(win.Number, 2+60, 62+40, 2+200, 62+140, 4) {
+			t.Fatal("the drag was not delivered")
+		}
+	}
+	red := annotate.Palette[0]
+	annotated := func() bool {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			return false
+		}
+		r, g, b, _ := img.At(130, 40).RGBA() // 사각형 윗변
+		return uint8(r>>8) == red.R && uint8(g>>8) == red.G && uint8(b>>8) == red.B
+	}
+
+	draw()
+	macguitest.WaitUntil(t, 5*time.Second, "the note to reach the saved image", annotated)
+	macguitest.Key(win.Number, macguitest.KeyZ, "z", macguitest.Command)
+	macguitest.WaitUntil(t, 5*time.Second, "the undo to reach the saved image", func() bool { return !annotated() })
+	checkSavedPNG(t, path, a)
+
+	draw()
+	macguitest.Key(win.Number, macguitest.KeyW, "w", macguitest.Command)
+	waitViewerWindows(t, 0)
+	macguitest.WaitUntil(t, 5*time.Second, "the note drawn just before closing to be saved", annotated)
+}
+
+// logBuffer는 테스트가 도는 동안의 로그를 모은다. 여러 고루틴이 로그를 쓰므로 잠근다.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// take는 모은 로그를 돌려주고 비운다.
+func (b *logBuffer) take() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := b.buf.String()
+	b.buf.Reset()
+	return s
+}
+
+// openAtLoginItem은 메뉴를 실제로 열었다 닫고 자동 시작 항목을 읽는다.
+func openAtLoginItem(t *testing.T) macapp.MenuItem {
+	t.Helper()
+	var (
+		item macapp.MenuItem
+		ok   bool
+	)
+	macguitest.OnMain(func() { item, ok = macapp.GTOpenMenuItem(macapp.CmdAutoStart, 300*time.Millisecond) })
+	if !ok {
+		t.Fatal("the menu has no open at login item")
+	}
+	return item
+}
+
+// chooseOpenAtLogin은 메뉴에서 자동 시작 항목을 고르고, 가짜 로그인 항목이 want만큼 불릴 때까지 기다린다.
+func chooseOpenAtLogin(t *testing.T, want macapp.GTLoginCalls) {
+	t.Helper()
+	var ok bool
+	macguitest.OnMain(func() { ok = macapp.GTChooseMenuItem(macapp.CmdAutoStart) })
+	if !ok {
+		t.Fatal("could not choose the open at login item")
+	}
+	macguitest.WaitUntil(t, 3*time.Second, fmt.Sprintf("login item calls %+v", want), func() bool {
+		return macapp.GTLoginItemCalls() == want
+	})
+}
+
+// 메뉴의 자동 시작 항목을 고르면 켜지고 다시 고르면 꺼지며, 켜져 있을 때 체크가 보인다. 시스템 설정에서 허용해야
+// 하면 알리고 시스템 설정을 열려고 하며, 실패하면 오류를 알린다.
+func TestGUIMenuTogglesOpenAtLogin(t *testing.T) {
+	const (
+		title         = "Open at Login"
+		approvalTitle = "Open at Login (Allow in System Settings…)"
+		approval      = "[notify] warning: Allow Open at Login: Turn on CaptureAgent under Login Items in System Settings."
+		failure       = "[notify] warning: Open at Login Error: "
+	)
+	logs := &logBuffer{}
+	old := log.Writer()
+	log.SetOutput(io.MultiWriter(old, logs))
+	t.Cleanup(func() {
+		log.SetOutput(old)
+		macguitest.OnMain(func() { macapp.GTSetLoginItem(macapp.GTLoginItem{State: macapp.LoginItemOff}) })
+	})
+	set := func(f macapp.GTLoginItem) {
+		macguitest.OnMain(func() { macapp.GTSetLoginItem(f) })
+		logs.take()
+	}
+	checkItem := func(name, wantTitle string, checked bool) {
+		t.Helper()
+		want := macapp.MenuItem{Title: wantTitle, Cmd: macapp.CmdAutoStart, Enabled: true, Checked: checked}
+		if got := openAtLoginItem(t); got != want {
+			t.Errorf("%s: menu item = %+v, want %+v", name, got, want)
+		}
+	}
+
+	// 켜고 끄기. 알림과 시스템 설정 열기는 없다.
+	set(macapp.GTLoginItem{State: macapp.LoginItemOff})
+	checkItem("off", title, false)
+	chooseOpenAtLogin(t, macapp.GTLoginCalls{Register: 1})
+	checkItem("after turning on", title, true)
+	chooseOpenAtLogin(t, macapp.GTLoginCalls{Register: 1, Unregister: 1})
+	checkItem("after turning off", title, false)
+	if got := logs.take(); strings.Contains(got, "[notify]") || strings.Contains(got, "[login]") {
+		t.Errorf("turning on and off logged a notification or an error:\n%s", got)
+	}
+
+	cases := []struct {
+		name         string
+		fake         macapp.GTLoginItem
+		title        string // 고르기 전 메뉴 문구
+		checked      bool   // 고르기 전 체크
+		calls        macapp.GTLoginCalls
+		afterTitle   string
+		afterChecked bool
+		wantApproval bool
+		wantFailure  string // 오류 알림 본문. 없으면 ""
+	}{
+		{
+			name:  "turned off in System Settings",
+			fake:  macapp.GTLoginItem{State: macapp.LoginItemNeedsApproval},
+			title: approvalTitle, calls: macapp.GTLoginCalls{OpenSettings: 1},
+			afterTitle: approvalTitle, wantApproval: true,
+		},
+		{
+			name:  "needs approval after registering",
+			fake:  macapp.GTLoginItem{State: macapp.LoginItemOff, After: macapp.LoginItemNeedsApproval},
+			title: title, calls: macapp.GTLoginCalls{Register: 1, OpenSettings: 1},
+			afterTitle: approvalTitle, wantApproval: true,
+		},
+		{
+			name: "registering fails and needs approval",
+			fake: macapp.GTLoginItem{
+				State: macapp.LoginItemOff, After: macapp.LoginItemNeedsApproval, Err: "Operation not permitted",
+			},
+			title: title, calls: macapp.GTLoginCalls{Register: 1, OpenSettings: 1},
+			afterTitle: approvalTitle, wantApproval: true,
+		},
+		{
+			name:  "registering fails",
+			fake:  macapp.GTLoginItem{State: macapp.LoginItemOff, Err: "Operation not permitted"},
+			title: title, calls: macapp.GTLoginCalls{Register: 1},
+			afterTitle:  title,
+			wantFailure: "Couldn't turn on open at login: Operation not permitted",
+		},
+		{
+			name:  "unregistering fails",
+			fake:  macapp.GTLoginItem{State: macapp.LoginItemOn, Err: "Operation not permitted"},
+			title: title, checked: true, calls: macapp.GTLoginCalls{Unregister: 1},
+			afterTitle: title, afterChecked: true,
+			wantFailure: "Couldn't turn off open at login: Operation not permitted",
+		},
+	}
+	for _, tc := range cases {
+		set(tc.fake)
+		checkItem(tc.name+" (before)", tc.title, tc.checked)
+		chooseOpenAtLogin(t, tc.calls)
+		got := logs.take()
+		if strings.Contains(got, approval) != tc.wantApproval {
+			t.Errorf("%s: approval notification = %v, want %v; log:\n%s", tc.name, !tc.wantApproval, tc.wantApproval, got)
+		}
+		if tc.wantFailure == "" && strings.Contains(got, failure) {
+			t.Errorf("%s: unexpected error notification; log:\n%s", tc.name, got)
+		}
+		if tc.wantFailure != "" && !strings.Contains(got, failure+tc.wantFailure) {
+			t.Errorf("%s: no error notification %q; log:\n%s", tc.name, tc.wantFailure, got)
+		}
+		if tc.fake.Err != "" && !strings.Contains(got, "[login] ") {
+			t.Errorf("%s: the error was not logged with [login]; log:\n%s", tc.name, got)
+		}
+		checkItem(tc.name+" (after)", tc.afterTitle, tc.afterChecked)
 	}
 }
 

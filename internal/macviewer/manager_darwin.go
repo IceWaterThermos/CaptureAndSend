@@ -23,11 +23,12 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/maccapture"
 )
 
-// ImageSink는 캡처 그림을 저장할 곳이다. 창을 연 직후 edited=false로 불린다. export는 원본 픽셀을 PNG로
-// 인코딩해 돌려주며, 어느 고루틴에서든 부를 수 있다.
+// ImageSink는 캡처 그림을 저장할 곳이다. 창을 연 직후 edited=false로, 주석이 바뀔 때마다 edited=true로 불린다.
+// export는 그때의 그림(주석 포함)을 원본 해상도의 PNG로 인코딩해 돌려주며, 어느 고루틴에서든 부를 수 있다.
 type ImageSink func(id int, export func() ([]byte, error), edited bool)
 
 // errClipboard는 클립보드에 그림을 넣지 못했을 때의 오류다.
@@ -36,6 +37,7 @@ var errClipboard = errors.New("macviewer: could not write the image to the clipb
 // Manager는 열린 캡처 창을 모두 맡고 캡처 번호를 발급한다.
 type Manager struct {
 	onCountChanged func(count int)
+	style          *annotate.Style // 마지막으로 고른 색과 두께
 
 	mu        sync.Mutex
 	nextID    int
@@ -44,10 +46,15 @@ type Manager struct {
 	onReset   func()
 }
 
+// stylePath는 마지막으로 고른 색과 두께를 저장하는 파일의 경로를 돌려준다. 테스트는 사용자 파일을 건드리지 않도록
+// 빈 경로(저장하지 않음)로 바꾼다.
+var stylePath = annotate.DefaultStylePath
+
 // NewManager는 Manager를 만든다. onCountChanged는 창이 열리거나 닫혀 열린 창 수가 바뀔 때 불린다.
 func NewManager(onCountChanged func(count int)) *Manager {
 	return &Manager{
 		onCountChanged: onCountChanged,
+		style:          annotate.OpenStyle(stylePath()),
 		windows:        make(map[uintptr]*window),
 	}
 }
@@ -115,24 +122,29 @@ func (m *Manager) Open(shot *maccapture.Shot) (int, error) {
 	id := m.nextID
 	m.mu.Unlock()
 
+	colorIdx, strokeIdx := m.style.Get()
 	w := &window{
 		handle:     newHandle(),
 		id:         id,
 		mgr:        m,
 		capturedAt: capturedAt,
+		pixels:     pixels,
 		pixW:       shot.Width,
 		pixH:       shot.Height,
 		ptW:        shot.PointWidth(),
 		ptH:        shot.PointHeight(),
 		// Shot.Scale이 0 이하이면 PointWidth가 배율 1로 계산하므로 같은 값을 얻는다.
-		shotScale: float64(shot.Width) / shot.PointWidth(),
-		focused:   true,
+		shotScale:  float64(shot.Width) / shot.PointWidth(),
+		focused:    true,
+		activeTool: annotate.ToolRect,
+		colorIdx:   colorIdx,
+		strokeIdx:  strokeIdx,
 	}
 
 	// 그림이 있던 화면의 visibleFrame에 맞춰 처음 자리를 정한다.
 	work := visibleFrameFor(rect{Left: shot.X, Top: shot.Y, Right: shot.X + w.ptW, Bottom: shot.Y + w.ptH})
 	frame := computeInitialRect(shot.X, shot.Y, w.ptW, w.ptH, work,
-		captionHeight, borderWidth, minWinWidth, minImageHeight, upscaleTarget)
+		headerHeight, borderWidth, minWinWidth, minImageHeight, upscaleTarget)
 
 	// 창을 만드는 동안 키 창 알림 같은 콜백이 올 수 있으므로 먼저 등록한다.
 	register(w)
@@ -156,17 +168,21 @@ func (m *Manager) Open(shot *maccapture.Shot) (int, error) {
 	// 리셋 버튼을 누를 수 있는지가 바뀌었을 수 있으므로 다른 창도 다시 그린다.
 	m.invalidateAll()
 
-	m.mu.Lock()
-	sink := m.imageSink
-	count := len(m.windows)
-	m.mu.Unlock()
-	if sink != nil {
-		sink(id, pngExporter(pixels, shot.Width, shot.Height), false)
-	}
+	m.notifyImage(w, false)
 	if m.onCountChanged != nil {
-		m.onCountChanged(count)
+		m.onCountChanged(m.Count())
 	}
 	return id, nil
+}
+
+// notifyImage는 창의 지금 그림을 저장할 곳에 넘긴다.
+func (m *Manager) notifyImage(w *window, edited bool) {
+	m.mu.Lock()
+	sink := m.imageSink
+	m.mu.Unlock()
+	if sink != nil {
+		sink(w.id, w.exporter(), edited)
+	}
 }
 
 // validateShot은 창으로 띄울 수 있는 그림인지 확인한다.
@@ -180,14 +196,7 @@ func validateShot(shot *maccapture.Shot) error {
 	return nil
 }
 
-// pngExporter는 pixels(위 줄부터 RGBA)를 PNG로 인코딩하는 함수를 돌려준다. pixels는 바뀌지 않으므로
-// 돌려준 함수는 창이 닫힌 뒤에도, 어느 고루틴에서든 부를 수 있다.
-func pngExporter(pixels []byte, w, h int) func() ([]byte, error) {
-	return func() ([]byte, error) {
-		return encodePNG(pixels, w, h)
-	}
-}
-
+// encodePNG는 pixels(위 줄부터 RGBA)를 PNG로 인코딩한다.
 func encodePNG(pixels []byte, w, h int) ([]byte, error) {
 	if w <= 0 || h <= 0 || len(pixels) < w*h*4 {
 		return nil, errors.New("invalid image size")

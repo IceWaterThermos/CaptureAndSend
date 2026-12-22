@@ -258,9 +258,17 @@ func Drag(num int, x0, y0, x1, y1 float64, steps int) bool {
 // 자주 쓰는 가상 키 코드.
 const (
 	KeyEscape = 53
-	KeyC      = 8
-	KeyW      = 13
 	KeyA      = 0
+	KeyC      = 8
+	KeyE      = 14
+	KeyO      = 31
+	KeyR      = 15
+	KeyW      = 13
+	KeyY      = 16
+	KeyZ      = 6
+	Key1      = 18
+	Key2      = 19
+	Key3      = 20
 )
 
 // Key는 키를 눌렀다 떼는 이벤트를 창 num에 보낸다. chars는 그 키가 내는 글자다(보조 키를 무시한 글자).

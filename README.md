@@ -109,7 +109,7 @@ Built-in tools like Windows `Win + Shift + S` are great for a single screenshot 
 5. **Annotate, pin, or compare** — your capture opens right over the selected region with rectangle/ellipse/arrow callouts (`R` / `O` / `A`), always-on-top pinning, and aspect-ratio resize. Press `Win + Shift + A` again anytime to add more captures.
 6. **Send to AI Chat (optional)** — click the **AI** button on any capture window (or **Open AI Agent Chat** in the tray) to write notes for `#1 - 1`, `#2`, etc. and paste everything straight into **Antigravity, Claude, or Codex**.
 
-> **Tip:** Click the system tray icon and check **Launch on Windows Startup** so `Win + Shift + A` is always ready after sign-in. On macOS 14+, see [macOS (Preview)](#macos-preview) (`⌘⇧A`).
+> **Tip:** Click the system tray icon and check **Launch on Windows Startup** so `Win + Shift + A` is always ready after sign-in. On macOS 14+, use **Open at Login** in the menu bar menu — see [macOS (Preview)](#macos-preview) (`⌘⇧A`).
 
 ---
 
@@ -278,13 +278,15 @@ Diagnostic logs are stored at `%LOCALAPPDATA%\CaptureAgent\captureagent.log`.
 
 ## macOS (Preview)
 
-Stage 1 of the macOS version runs as a menu bar app on **macOS 14 Sonoma or later**. It has no Dock icon; everything starts from the menu bar icon or the hotkey.
+The macOS version runs as a menu bar app on **macOS 14 Sonoma or later**. It has no Dock icon; everything starts from the menu bar icon or the hotkey.
 
 - **`⌘⇧A`** (Command + Shift + A) or **Capture Region** in the menu bar menu freezes the screen. Drag a region on one display; `Esc` or a right-click cancels.
 - Each capture opens in its own floating window. Drag the caption bar to move it, drag an edge or corner to resize it (the aspect ratio is kept), and double-click the caption bar to go back to the starting size. The pin button keeps it on top, `⌘C` copies it, `⌘W` closes it, and the reset (`↻1`) button — **Reset Numbering** in the menu — closes every capture and starts a new folder.
+- Every capture window has the same drawing tools as on Windows: numbered rectangles (`R` / `1`), ellipses (`O` / `E` / `2`) and arrows (`A` / `3`), five colors and three stroke widths. Hold `Shift` for squares, circles and 45° arrows; press `Esc` or right-click to cancel the current drag. `⌘Z` undoes, `⇧⌘Z` or `⌘Y` redoes, and the trash button clears every mark (`⌘Z` brings them back). Narrow windows fold the colors, stroke widths and tools into the **⋮** menu. Copies and saved captures include the marks, and new captures start with the last color and stroke width you picked.
+- **Open at Login** in the menu bar menu starts CaptureAgent when you sign in. If macOS wants you to allow it first, the menu says so, and choosing the item opens the login items page of System Settings. Move the app to where you want to keep it (such as **Applications**) before turning this on.
 - Captures are saved like on Windows, as `~/Pictures/CaptureAgent/<YYYYMMDD_HHMMSS>/01.png`, `02.png`, … The settings file is `~/Library/Application Support/CaptureAgent/storage_config.json` with the same keys; `folder` also accepts `~/…` and `$NAME` (an app opened from Finder only gets variables such as `HOME` and `USER`, not the ones set in your shell profile). The top of a disk (such as `/Volumes/Backup`) and, on the startup disk, the folders right under it (such as `/Users`) can't be used; a folder inside another disk (such as `/Volumes/Backup/Captures`) is fine. When an old refresh folder is deleted, the `.DS_Store` and `._01.png`-style files that Finder leaves next to the captures go with it.
 - While CaptureAgent runs, `⌘⇧A` is taken from other apps that use the same shortcut (such as **Go → Applications** in Finder).
-- Not in this stage yet: video recording, AI Chat, drawing tools, and launch at login.
+- Not on macOS yet: video recording and AI Chat.
 
 ### Building and Testing on macOS
 
@@ -360,14 +362,20 @@ CaptureAndSend/
     │   ├── modebar_windows.go       # Top Screenshot / Video mode selector bar on the overlay
     │   ├── cursor_windows.go        # Per-DPI neon-green crosshair cursor
     │   └── capture_test.go          # Unit tests for cropping, dimming, and GDI DIB blitting
+    ├── annotate/
+    │   ├── shape.go                 # Drawing tools, shapes, colors, stroke widths, drag-to-shape rules
+    │   ├── draw.go                  # Anti-aliased rectangle, ellipse, arrow and number badge drawing
+    │   ├── render.go                # Drawing all marks over a shown or exported image
+    │   ├── history.go               # Marks with undo, redo and undoable clear
+    │   ├── style.go                 # Remembered pen color / stroke width (viewer_config.json)
+    │   └── *_test.go                # Shape, drawing, history and style tests (used by both platforms)
     ├── viewer/
-    │   ├── viewer_windows.go        # Floating capture window, pin toggle, aspect-ratio resize, numbering
-    │   ├── annotate_windows.go      # Numbered shapes, PNG export, clipboard copy
+    │   ├── viewer_windows.go        # Floating capture window, pin toggle, aspect-ratio resize, numbering, drawing input
+    │   ├── annotate_windows.go      # Window-to-image coordinates, marks in PNG exports, clipboard copy
     │   ├── draw_windows.go          # Anti-aliased caption bar, toolbar & vector icons
     │   ├── stylepopup_windows.go    # Compact vertical ⋮ popup for narrow windows
     │   ├── tooltip_windows.go       # Hover tooltips for caption and toolbar buttons
-    │   ├── style_config.go          # Remembered pen color / stroke width (viewer_config.json)
-    │   └── *_test.go                # Resize, hit-testing, narrow layout, bezel, annotation and style tests
+    │   └── *_test.go                # Resize, hit-testing, narrow layout, bezel and annotation tests
     ├── recorder/
     │   ├── session_windows.go       # Region recording HUD, clip windows, close-all / shutdown
     │   ├── frame_windows.go         # Red frame around the region being recorded
@@ -389,9 +397,10 @@ CaptureAndSend/
     ├── macapp/
     │   ├── app_darwin.{go,h,m}      # macOS menu bar icon, ⌘⇧A hotkey (Carbon), main-thread calls, notifications, quit
     │   ├── menu_darwin.go           # Menu bar menu items and status line
+    │   ├── loginitem_darwin.{go,m}  # Open at Login (SMAppService)
     │   ├── guitest_hook_darwin.go   # GUI-test-only access to the status item, menu and hotkey handler
-    │   ├── menu_darwin_test.go      # Menu item and status line tests
-    │   └── app_gui_darwin_test.go   # GUI tests for the menu bar icon, menu, hotkey and quit (build tag guitest)
+    │   ├── *_darwin_test.go         # Menu item, status line and login item tests
+    │   └── app_gui_darwin_test.go   # GUI tests for the menu bar icon, menu, login item, hotkey and quit (build tag guitest)
     ├── maccapture/
     │   ├── capture_darwin.go        # Freeze-and-select session, permission check, callbacks
     │   ├── shot_darwin.go           # Captured image (Shot): pixels, scale and screen position
@@ -406,12 +415,16 @@ CaptureAndSend/
     ├── macviewer/
     │   ├── manager_darwin.go        # Numbering, opening and closing capture windows, PNG export
     │   ├── window_darwin.{go,h,m}   # Floating capture window, caption buttons, move/resize, copy, tooltips
-    │   ├── geometry_darwin.go       # Starting size and place, aspect-ratio resize (same rules as Windows)
+    │   ├── draw_darwin.go           # Drawing input, undo/redo, marks shown on the image and in exports
+    │   ├── geometry_darwin.go       # Starting size and place, aspect-ratio resize, caption buttons (same rules as Windows)
     │   ├── layout_darwin.go         # Caption title and tooltip text
     │   ├── render_darwin.go         # Caption bar drawing and pushpin icon
-    │   ├── guitest_hook_darwin.go   # GUI-test-only calls into the window handlers after a window closed
+    │   ├── toolbar_darwin.go        # Toolbar layout, drawing and icons (colors, stroke widths, undo, redo, clear)
+    │   ├── stylemenu_darwin.go      # Vertical ⋮ menu for narrow windows
+    │   ├── guitest_hook_darwin.go   # GUI-test-only window handler calls; keeps tests away from the saved color and stroke width
     │   ├── *_darwin_test.go         # Size, layout, drawing and numbering tests
-    │   └── viewer_gui_darwin_test.go # GUI tests for capture windows: buttons, keys, resize, copy (build tag guitest)
+    │   ├── viewer_gui_darwin_test.go # GUI tests for capture windows: buttons, keys, resize, copy (build tag guitest)
+    │   └── draw_gui_darwin_test.go  # GUI tests for the drawing tools, undo/redo and the ⋮ menu (build tag guitest)
     ├── aichat/
     │   ├── window_windows.go        # AI Chat composer window, target menu, send flow
     │   ├── draw_windows.go          # Composer layout, dark card, vector buttons & status dot rendering

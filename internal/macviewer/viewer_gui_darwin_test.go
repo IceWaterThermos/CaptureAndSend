@@ -124,7 +124,7 @@ func (e *env) expectedFrame(shot *maccapture.Shot) rect {
 	qv := macguitest.QuartzRect(e.screen.Visible)
 	work := rect{Left: qv.X, Top: qv.Y, Right: qv.X + qv.W, Bottom: qv.Y + qv.H}
 	return computeInitialRect(shot.X, shot.Y, shot.PointWidth(), shot.PointHeight(), work,
-		captionHeight, borderWidth, minWinWidth, minImageHeight, upscaleTarget)
+		headerHeight, borderWidth, minWinWidth, minImageHeight, upscaleTarget)
 }
 
 // open은 Manager.Open으로 창을 띄우고, 새로 뜬 캡처 창을 돌려준다.
@@ -195,15 +195,16 @@ func waitPanels(t *testing.T, want int) {
 	})
 }
 
-// buttonCenter는 창 너비가 frameW일 때 캡션 버튼 id의 가운데(창 왼쪽 위 기준 포인트)다.
+// buttonCenter는 창 너비가 frameW일 때 캡션·도구 막대 버튼 id의 가운데(창 왼쪽 위 기준 포인트)다.
 func buttonCenter(t *testing.T, frameW float64, id int) (float64, float64) {
 	t.Helper()
-	for _, it := range computeCaptionLayout(frameW, true).items {
+	items := append(computeCaptionLayout(frameW, true).items, computeToolbarLayout(frameW, true, true, true).items...)
+	for _, it := range items {
 		if it.id == id {
-			return (it.r.Left + it.r.Right) / 2, captionHeight / 2
+			return (it.r.Left + it.r.Right) / 2, (it.r.Top + it.r.Bottom) / 2
 		}
 	}
-	t.Fatalf("no caption button %d at width %v", id, frameW)
+	t.Fatalf("no button %d at width %v", id, frameW)
 	return 0, 0
 }
 
@@ -222,11 +223,11 @@ func absInt(v int) int {
 	return v
 }
 
-func lum(c rgba) int { return (int(c.r) + int(c.g) + int(c.b)) / 3 }
+func lum(c rgba) int { return (int(c.R) + int(c.G) + int(c.B)) / 3 }
 
 // closeColor는 두 색이 각 채널 tol 안으로 같은지 본다.
 func closeColor(c [4]uint8, want rgba, tol int) bool {
-	return absInt(int(c[0])-int(want.r)) <= tol && absInt(int(c[1])-int(want.g)) <= tol && absInt(int(c[2])-int(want.b)) <= tol
+	return absInt(int(c[0])-int(want.R)) <= tol && absInt(int(c[1])-int(want.G)) <= tol && absInt(int(c[2])-int(want.B)) <= tol
 }
 
 func snapPixel(img *image.RGBA, x, y int) [4]uint8 {
@@ -312,7 +313,7 @@ func checkImageArea(t *testing.T, snap *image.RGBA, shot *maccapture.Shot, lay p
 	}
 }
 
-// checkChrome은 캡션 막대, 맨 위 강조선, 테두리, 제목 글자, 캡션 버튼 그림이 있는지 본다.
+// checkChrome은 캡션 막대, 도구 막대, 맨 위 강조선, 테두리, 제목 글자, 버튼 그림이 있는지 본다.
 func checkChrome(t *testing.T, snap *image.RGBA, win macguitest.Window, lay paintLayout, backing float64, pinned bool) {
 	t.Helper()
 	px := func(v float64) int { return int(math.Round(v * backing)) }
@@ -361,6 +362,15 @@ func checkChrome(t *testing.T, snap *image.RGBA, win macguitest.Window, lay pain
 		n := countDiffer(snap, px(it.r.Left)+1, px(captionHeight/4), px(it.r.Right)-1, px(captionHeight)-2, bg, 25)
 		if n < 8 {
 			t.Errorf("caption button %d at %v shows %d icon pixels, want its icon drawn", it.id, it.r, n)
+		}
+	}
+	if sep := snapPixel(snap, px(w/2), px(headerHeight)-1); !closeColor(sep, colorCaptionSep, 4) {
+		t.Errorf("toolbar bottom separator pixel = %v, want %v", sep, colorCaptionSep)
+	}
+	for _, it := range computeToolbarLayout(w, true, true, true).items {
+		n := countDiffer(snap, px(it.r.Left)+1, px(it.r.Top)+2, px(it.r.Right)-1, px(it.r.Bottom)-3, colorToolbar, 25)
+		if n < 8 {
+			t.Errorf("toolbar button %d at %v shows %d icon pixels, want its icon drawn", it.id, it.r, n)
 		}
 	}
 }
@@ -476,8 +486,8 @@ func TestGUIPinButtonTogglesLevel(t *testing.T) {
 	snap := snapshotWindow(t, "pinned", win, shot, id, true)
 	px, py := buttonCenter(t, win.Frame.W, btnPin)
 	backing := float64(snap.Bounds().Dx()) / win.Frame.W
-	if n := countColor(snap, int((px-12)*backing), int(3*backing), int((px+12)*backing), int(27*backing), colorPinPill, 3); n < 40 {
-		t.Errorf("pin button has %d pixels of the pinned pill color %v, want the pill drawn (button center %v,%v)", n, colorPinPill, px, py)
+	if n := countColor(snap, int((px-12)*backing), int(3*backing), int((px+12)*backing), int(27*backing), colorActivePill, 3); n < 40 {
+		t.Errorf("pin button has %d pixels of the pinned pill color %v, want the pill drawn (button center %v,%v)", n, colorActivePill, px, py)
 	}
 	var tip string
 	macguitest.OnMain(func() { tip = tooltipText(btnPin, true, windowByID(e.mgr, id).pinned, false) })
@@ -749,14 +759,14 @@ func dragEdge(e *env, id int, c edgeCase) (started int, ended bool) {
 		fr := w.frame()
 		x, y := c.press(fr.width(), fr.height())
 		sx, sy := fr.Left+x, fr.Top+y
-		w.mouseDown(x, y, 1, sx, sy)
+		w.mouseDown(x, y, 1, sx, sy, false)
 		started = w.sizingEdge
 		const steps = 5
 		for i := 1; i <= steps; i++ {
 			f := float64(i) / steps
-			w.mouseDragged(sx+c.dx*f, sy+c.dy*f)
+			w.mouseDragged(x+c.dx*f, y+c.dy*f, sx+c.dx*f, sy+c.dy*f, false)
 		}
-		w.mouseUp(x+c.dx, y+c.dy)
+		w.mouseUp(x+c.dx, y+c.dy, false)
 		ended = w.sizingEdge == edgeNone
 	})
 	return started, ended
@@ -824,8 +834,8 @@ func TestGUIEdgeResizeKeepsAspectAndMinimum(t *testing.T) {
 				after := quartzFrame(liveWindow(t, win.Number))
 				t.Logf("%v -> %v (image %v pt)", before, after, shot.PointWidth())
 
-				if after.width() < minWinWidth-0.01 || after.height() < captionHeight+minImageHeight+borderWidth-0.01 {
-					t.Errorf("frame %v is smaller than the minimum %v×%v", after, minWinWidth, captionHeight+minImageHeight+borderWidth)
+				if after.width() < minWinWidth-0.01 || after.height() < headerHeight+minImageHeight+borderWidth-0.01 {
+					t.Errorf("frame %v is smaller than the minimum %v×%v", after, minWinWidth, headerHeight+minImageHeight+borderWidth)
 				}
 				if c.fixedLeft() && !near(after.Left, before.Left) {
 					t.Errorf("left edge moved: %v -> %v", before.Left, after.Left)
@@ -843,9 +853,9 @@ func TestGUIEdgeResizeKeepsAspectAndMinimum(t *testing.T) {
 				// 그림이 최소 창 너비를 채울 만큼 넓고 최소 창 크기에 묶이지 않았다면 그림 영역의 비율이 원본과 같아야 한다.
 				// 좁은 그림은 최소 창 너비 때문에 양옆에 여백이 생기므로 아래에서 따로 본다.
 				availW := after.width() - 2*borderWidth
-				availH := after.height() - captionHeight - borderWidth
+				availH := after.height() - headerHeight - borderWidth
 				atMinW := after.width() <= minWinWidth+0.01
-				atMinH := after.height() <= captionHeight+minImageHeight+borderWidth+0.01
+				atMinH := after.height() <= headerHeight+minImageHeight+borderWidth+0.01
 				narrow := shot.PointWidth()+2*borderWidth < minWinWidth
 				if !narrow && !atMinW && !atMinH {
 					wantH := availW * shot.PointHeight() / shot.PointWidth()
@@ -855,7 +865,7 @@ func TestGUIEdgeResizeKeepsAspectAndMinimum(t *testing.T) {
 				}
 				if narrow && (c.edge == edgeLeft || c.edge == edgeRight) && c.dx*dirSign(c.edge) > 0 {
 					// 양옆 여백만 늘어나고 그림 크기는 그대로다.
-					dst := computeImageDestRect(after.width(), after.height(), shot.PointWidth(), shot.PointHeight(), captionHeight, borderWidth)
+					dst := computeImageDestRect(after.width(), after.height(), shot.PointWidth(), shot.PointHeight(), headerHeight, borderWidth)
 					if !near(dst.height(), shot.PointHeight()) {
 						t.Errorf("widening a narrow window changed the image height to %v, want %v", dst.height(), shot.PointHeight())
 					}
@@ -895,10 +905,10 @@ func TestGUIResizePastTheTopKeepsCaptionReachable(t *testing.T) {
 				w := windowByID(e.mgr, id)
 				x, y := c.press(before.width(), before.height())
 				sx, sy := before.Left+x, before.Top+y
-				w.mouseDown(x, y, 1, sx, sy)
-				w.mouseDragged(sx+c.dx, sy+c.dy)
+				w.mouseDown(x, y, 1, sx, sy, false)
+				w.mouseDragged(x+c.dx, y+c.dy, sx+c.dx, sy+c.dy, false)
 				dragged = w.frame()
-				w.mouseUp(x+c.dx, y+c.dy)
+				w.mouseUp(x+c.dx, y+c.dy, false)
 			})
 			top := macguitest.QuartzRect(e.screen.Visible).Y
 			// 창이 커진 만큼 위로 갔다면 화면 위로 넘쳤어야 시험이 된다.
@@ -992,7 +1002,7 @@ func TestGUITwoWindowsAreNumbered(t *testing.T) {
 		for i, id := range []int{id1, id2} {
 			if w := windowByID(e.mgr, id); w != nil {
 				lay := computePaintLayout(paintInput{
-					viewW: 404, viewH: 272, backingScale: 2, id: w.id, capturedAt: w.capturedAt, pixW: w.pixW, pixH: w.pixH,
+					viewW: 404, viewH: 304, backingScale: 2, id: w.id, capturedAt: w.capturedAt, pixW: w.pixW, pixH: w.pixH,
 					ptW: w.ptW, ptH: w.ptH, shotScale: w.shotScale, canReset: true,
 				})
 				titles[i] = lay.title

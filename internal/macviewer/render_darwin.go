@@ -1,46 +1,52 @@
 package macviewer
 
 import (
+	"image/color"
 	"math"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/glyph"
 )
 
 // rgba는 그리기 색이다.
-type rgba struct {
-	r, g, b, a uint8
-}
+type rgba color.NRGBA
 
-// 캡처 창의 색. 캡션 막대 안은 renderCaption이, 나머지는 Objective-C 쪽이 이 값을 받아 그린다.
+// 캡처 창의 색. 캡션 막대, 도구 막대, ⋮ 메뉴는 Go가, 나머지는 Objective-C 쪽이 이 값을 받아 그린다.
 var (
 	colorCaptionFocused   = rgba{24, 24, 27, 255}    // #18181B
 	colorCaptionUnfocused = rgba{30, 34, 42, 255}    // rgb(30,34,42)
-	colorCaptionSep       = rgba{51, 65, 85, 255}    // #334155 캡션 아래 구분선과 버튼 사이 구분선
+	colorCaptionSep       = rgba{51, 65, 85, 255}    // #334155 막대 아래 구분선과 버튼 사이 구분선
+	colorToolbar          = rgba{28, 32, 41, 255}    // #1C2029 도구 막대와 ⋮ 메뉴의 바탕
 	colorBorder           = rgba{71, 85, 105, 255}   // #475569 강조선과 테두리
 	colorBorderPinned     = rgba{56, 189, 248, 255}  // #38BDF8 고정한 창의 강조선과 테두리
 	colorBackdrop         = rgba{15, 23, 42, 255}    // #0F172A 그림 밖 바탕
 	colorTitleFocused     = rgba{241, 245, 249, 255} // #F1F5F9
 	colorTitleUnfocused   = rgba{148, 163, 184, 255} // #94A3B8
 
-	colorGlyph         = rgba{148, 163, 184, 255}
-	colorGlyphHover    = rgba{241, 245, 249, 255}
-	colorGlyphDisabled = rgba{74, 86, 106, 255}
-	colorWhite         = rgba{255, 255, 255, 255}
-	colorPillHover     = rgba{51, 65, 85, 255}
-	colorPillPressed   = rgba{71, 85, 105, 255}
-	colorPinPill       = rgba{37, 99, 235, 255} // #2563EB
-	colorPinPillHover  = rgba{59, 130, 246, 255}
-	colorPinPillPress  = rgba{29, 78, 216, 255}
-	colorSuccess       = rgba{22, 163, 74, 255}
-	colorFailure       = rgba{220, 38, 38, 255}
-	colorCloseHover    = rgba{225, 29, 72, 255} // #E11D48
-	colorClosePressed  = rgba{190, 18, 60, 255} // #BE123C
-	colorCloseGlyph    = rgba{203, 213, 225, 255}
+	colorGlyph           = rgba{148, 163, 184, 255}
+	colorGlyphHover      = rgba{241, 245, 249, 255}
+	colorGlyphDisabled   = rgba{74, 86, 106, 255}
+	colorWhite           = rgba{255, 255, 255, 255}
+	colorPillHover       = rgba{51, 65, 85, 255}
+	colorPillPressed     = rgba{71, 85, 105, 255}
+	colorActivePill      = rgba{37, 99, 235, 255} // #2563EB 고른 도구·두께와 고정한 창의 고정 버튼
+	colorActivePillHover = rgba{59, 130, 246, 255}
+	colorActivePillPress = rgba{29, 78, 216, 255}
+	colorSuccess         = rgba{22, 163, 74, 255}
+	colorFailure         = rgba{220, 38, 38, 255}
+	colorCloseHover      = rgba{225, 29, 72, 255} // #E11D48
+	colorClosePressed    = rgba{190, 18, 60, 255} // #BE123C
+	colorCloseGlyph      = rgba{203, 213, 225, 255}
+
+	colorToolGlyph         = rgba{203, 213, 225, 255} // 도구 막대의 아이콘과 두께 점
+	colorToolGlyphDisabled = rgba{82, 96, 117, 255}
+	colorSwatchPillHover   = rgba{45, 55, 72, 255} // 색 버튼에 마우스를 올렸을 때의 바탕
+	colorSwatchPillPress   = rgba{64, 76, 98, 255}
 )
 
 // rgbHex는 색을 0xRRGGBB 정수로 바꾼다. Objective-C 쪽에 색을 넘길 때 쓴다.
 func (c rgba) rgbHex() uint32 {
-	return uint32(c.r)<<16 | uint32(c.g)<<8 | uint32(c.b)
+	return uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)
 }
 
 // captionStyle은 캡션 막대를 그릴 때의 창 상태다.
@@ -49,6 +55,7 @@ type captionStyle struct {
 	scale          float64 // 포인트당 픽셀 수
 	pinned         bool
 	focused        bool
+	activeTool     annotate.Tool
 	canReset       bool
 	resetFeedback  bool
 	copiedFeedback bool
@@ -92,9 +99,9 @@ func renderCaption(dst []byte, pw, ph int, st captionStyle) {
 		row := y * w * 4
 		for x := 0; x < w; x++ {
 			i := row + x*4
-			dst[i+0] = c.r
-			dst[i+1] = c.g
-			dst[i+2] = c.b
+			dst[i+0] = c.R
+			dst[i+1] = c.G
+			dst[i+2] = c.B
 			dst[i+3] = 255
 		}
 	}
@@ -106,9 +113,10 @@ func renderCaption(dst []byte, pw, ph int, st captionStyle) {
 	px := func(v float64) int { return int(math.Round(v * scale)) }
 
 	divPadY := maxInt(7, h/4)
-	if lay.sepX > 0 && lay.sepX < st.width {
-		x := px(lay.sepX)
-		fillRectSolid(dst, w, h, x, divPadY, x+sepRows, contentH-divPadY, colorCaptionSep)
+	for _, sx := range []float64{lay.sep1X, lay.sep2X} {
+		if sx > 0 && sx < st.width {
+			fillRectSolid(dst, w, h, px(sx), divPadY, px(sx)+sepRows, contentH-divPadY, colorCaptionSep)
+		}
 	}
 
 	cy := float64(contentH) * 0.5
@@ -150,6 +158,20 @@ func renderCaption(dst []byte, pw, ph int, st captionStyle) {
 			}
 			drawResetOneIconAA(dst, w, h, cx, cy, scale, c)
 
+		case btnRect, btnEllipse, btnArrow:
+			tool := toolForButton(item.id)
+			selected := tool == st.activeTool
+			if c, ok := selectablePill(selected, hovered, pressed); ok {
+				pill(x0, x1, padX, c)
+			}
+			c := colorGlyph
+			if selected {
+				c = colorWhite
+			} else if hovered || pressed {
+				c = colorGlyphHover
+			}
+			drawToolIcon(dst, w, h, cx, cy, iconScale, scale, tool, c)
+
 		case btnCopy:
 			switch {
 			case st.copyFailed:
@@ -173,18 +195,8 @@ func renderCaption(dst []byte, pw, ph int, st captionStyle) {
 			}
 
 		case btnPin:
-			if st.pinned {
-				c := colorPinPill
-				if pressed {
-					c = colorPinPillPress
-				} else if hovered {
-					c = colorPinPillHover
-				}
+			if c, ok := selectablePill(st.pinned, hovered, pressed); ok {
 				pill(x0, x1, padX, c)
-			} else if pressed {
-				pill(x0, x1, padX, colorPillPressed)
-			} else if hovered {
-				pill(x0, x1, padX, colorPillHover)
 			}
 			c := colorGlyph
 			if st.pinned {
@@ -224,9 +236,9 @@ func fillRectSolid(dst []byte, w, h, x0, y0, x1, y1 int, c rgba) {
 		row := y * w * 4
 		for x := x0; x < x1; x++ {
 			i := row + x*4
-			dst[i+0] = c.r
-			dst[i+1] = c.g
-			dst[i+2] = c.b
+			dst[i+0] = c.R
+			dst[i+1] = c.G
+			dst[i+2] = c.B
 			dst[i+3] = 255
 		}
 	}
@@ -239,12 +251,12 @@ func blendPixel(dst []byte, w, h, x, y int, c rgba, cov float64) {
 	if cov > 1 {
 		cov = 1
 	}
-	alpha := cov * (float64(c.a) / 255.0)
+	alpha := cov * (float64(c.A) / 255.0)
 	inv := 1.0 - alpha
 	i := (y*w + x) * 4
-	dst[i+0] = uint8(float64(c.r)*alpha + float64(dst[i+0])*inv + 0.5)
-	dst[i+1] = uint8(float64(c.g)*alpha + float64(dst[i+1])*inv + 0.5)
-	dst[i+2] = uint8(float64(c.b)*alpha + float64(dst[i+2])*inv + 0.5)
+	dst[i+0] = uint8(float64(c.R)*alpha + float64(dst[i+0])*inv + 0.5)
+	dst[i+1] = uint8(float64(c.G)*alpha + float64(dst[i+1])*inv + 0.5)
+	dst[i+2] = uint8(float64(c.B)*alpha + float64(dst[i+2])*inv + 0.5)
 	dst[i+3] = 255
 }
 

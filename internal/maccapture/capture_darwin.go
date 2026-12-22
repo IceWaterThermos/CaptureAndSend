@@ -116,6 +116,13 @@ func take(gen uint64) *session {
 	return s
 }
 
+// CrossCursor는 오버레이에서 쓰는 형광 초록 십자 커서(NSCursor *)를 돌려준다. 커서는 앱이 끝날 때까지 남아 있다.
+// 만들지 못했으면 0이다. 메인 스레드에서 부른다.
+func CrossCursor() uintptr {
+	cursorOnce.Do(installCursor)
+	return uintptr(C.maccapture_cursor())
+}
+
 // installCursor는 1배와 2배 그림으로 십자 커서를 만든다.
 func installCursor() {
 	pix1, size1, hot := crossCursorRGBA(1)

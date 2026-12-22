@@ -217,8 +217,8 @@ void macappMenuClear(void) {
 	}
 }
 
-void macappMenuAddItem(const char *title, int cmd, bool enabled, bool separator, const char *keyEquivalent,
-                       bool shift) {
+void macappMenuAddItem(const char *title, int cmd, bool enabled, bool checked, bool separator,
+                       const char *keyEquivalent, bool shift) {
 	@autoreleasepool {
 		if (gMenu == nil) {
 			return;
@@ -243,6 +243,7 @@ void macappMenuAddItem(const char *title, int cmd, bool enabled, bool separator,
 			item.keyEquivalentModifierMask = mods;
 		}
 		item.enabled = enabled;
+		item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
 		[gMenu addItem:item];
 	}
 }
@@ -412,6 +413,7 @@ int macappGTMenuItems(MacappGTItem *out, int cap) {
 			memset(o, 0, sizeof(*o));
 			o->separator = item.isSeparatorItem;
 			o->enabled = item.isEnabled;
+			o->checked = item.state == NSControlStateValueOn;
 			o->tag = (int)item.tag;
 			o->hasAction = item.action != NULL;
 			o->targetIsController = item.target == gController;

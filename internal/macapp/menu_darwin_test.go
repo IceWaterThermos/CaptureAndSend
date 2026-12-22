@@ -24,7 +24,7 @@ func TestStatusLine(t *testing.T) {
 }
 
 func TestMenuItemsIdle(t *testing.T) {
-	got := MenuItems(MenuState{NextNumber: 1, HotkeyRegistered: true})
+	got := MenuItems(MenuState{NextNumber: 1, HotkeyRegistered: true, LoginItem: LoginItemOff})
 	sep := MenuItem{Separator: true}
 	want := []MenuItem{
 		{Title: "CaptureAgent — Ready (⌘⇧A)"},
@@ -35,6 +35,8 @@ func TestMenuItemsIdle(t *testing.T) {
 		sep,
 		{Title: "Close All Captures", Cmd: CmdCloseAll},
 		{Title: "Reset Numbering (Next: #1)", Cmd: CmdResetNumber},
+		sep,
+		{Title: "Open at Login", Cmd: CmdAutoStart, Enabled: true},
 		sep,
 		{Title: "Quit CaptureAgent", Cmd: CmdExit, Enabled: true, KeyEquivalent: "q"},
 	}
@@ -79,6 +81,39 @@ func TestMenuItemsResetAfterNumbersUsed(t *testing.T) {
 	reset := findItem(t, items, CmdResetNumber)
 	if reset.Title != "Reset Numbering (Close All, Next #1)" || !reset.Enabled {
 		t.Errorf("reset = %+v", reset)
+	}
+}
+
+func TestMenuItemsLoginItem(t *testing.T) {
+	cases := []struct {
+		name             string
+		state            LoginItemState
+		title            string
+		enabled, checked bool
+	}{
+		{"not an app bundle", LoginItemUnavailable, "Open at Login", false, false},
+		{"off", LoginItemOff, "Open at Login", true, false},
+		{"on", LoginItemOn, "Open at Login", true, true},
+		{"needs approval", LoginItemNeedsApproval, "Open at Login (Allow in System Settings…)", true, false},
+	}
+	for _, tc := range cases {
+		items := MenuItems(MenuState{NextNumber: 1, HotkeyRegistered: true, LoginItem: tc.state})
+		want := MenuItem{Title: tc.title, Cmd: CmdAutoStart, Enabled: tc.enabled, Checked: tc.checked}
+		if got := findItem(t, items, CmdAutoStart); got != want {
+			t.Errorf("%s: item = %+v, want %+v", tc.name, got, want)
+		}
+		// 자리는 상태와 관계없이 번호 초기화와 Quit 사이이고, 앞뒤에 구분선이 있다.
+		n := len(items)
+		if n < 5 || items[n-5].Cmd != CmdResetNumber || !items[n-4].Separator || items[n-3].Cmd != CmdAutoStart ||
+			!items[n-2].Separator || items[n-1].Cmd != CmdExit {
+			t.Errorf("%s: menu does not end with reset, separator, open at login, separator, quit: %+v", tc.name, items)
+		}
+		// 다른 항목에는 체크가 없다.
+		for _, it := range items {
+			if it.Cmd != CmdAutoStart && it.Checked {
+				t.Errorf("%s: %q is checked", tc.name, it.Title)
+			}
+		}
 	}
 }
 

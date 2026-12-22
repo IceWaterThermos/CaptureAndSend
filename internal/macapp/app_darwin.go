@@ -1,10 +1,10 @@
 // Package macapp은 맥 앱의 뼈대를 맡는다. Dock 아이콘 없는 앱(accessory), 메뉴 막대 아이콘과 메뉴,
-// 전역 단축키 ⌘⇧A, 메인 스레드 실행, 알림, 종료를 다룬다.
+// 전역 단축키 ⌘⇧A, 메인 스레드 실행, 알림, 로그인할 때 자동 시작, 종료를 다룬다.
 package macapp
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
-#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework UserNotifications
+#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework UserNotifications -framework ServiceManagement
 #cgo guitest CFLAGS: -DMACAPP_GUITEST
 #include <stdlib.h>
 #include "app_darwin.h"
@@ -196,7 +196,7 @@ func (a *App) rebuildMenu() {
 	for _, it := range MenuItems(st) {
 		title := C.CString(it.Title)
 		key := C.CString(it.KeyEquivalent)
-		C.macappMenuAddItem(title, C.int(it.Cmd), C.bool(it.Enabled), C.bool(it.Separator), key, C.bool(it.Shift))
+		C.macappMenuAddItem(title, C.int(it.Cmd), C.bool(it.Enabled), C.bool(it.Checked), C.bool(it.Separator), key, C.bool(it.Shift))
 		C.free(unsafe.Pointer(title))
 		C.free(unsafe.Pointer(key))
 	}

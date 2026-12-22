@@ -9,6 +9,11 @@ import (
 	"github.com/IceWaterThermos/CaptureAndSend/internal/maccapture"
 )
 
+// 단위 테스트는 사용자가 고른 색과 두께를 읽지도 바꾸지도 않는다.
+func init() {
+	stylePath = func() string { return "" }
+}
+
 // 창을 만들지 않는 Manager 동작만 확인한다. 열린 창이 없으면 Objective-C 쪽을 부르지 않는다.
 func TestManagerNumbering(t *testing.T) {
 	m := NewManager(nil)
@@ -70,13 +75,14 @@ func TestOpenRejectsInvalidShot(t *testing.T) {
 	}
 }
 
-func TestPNGExporterKeepsOriginalPixels(t *testing.T) {
+func TestExporterKeepsOriginalPixels(t *testing.T) {
 	const w, h = 3, 2
 	pixels := []byte{
 		255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255,
 		10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255,
 	}
-	data, err := pngExporter(pixels, w, h)()
+	win := &window{pixels: pixels, pixW: w, pixH: h, ptW: w, ptH: h, shotScale: 1}
+	data, err := win.exporter()()
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}

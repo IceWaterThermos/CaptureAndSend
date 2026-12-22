@@ -5,6 +5,8 @@ package viewer
 import (
 	"testing"
 	"unsafe"
+
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 )
 
 // renderWindowPixels는 캡처 창을 화면에 띄우지 않고 메모리 DC에 그려 BGRA 픽셀을 돌려준다.
@@ -44,7 +46,7 @@ func TestBezelIsTwoDIPWide(t *testing.T) {
 		{144, false, 3, slate},
 		{192, true, 4, sky},
 	} {
-		w := &Window{imgW: 300, imgH: 200, dpi: tc.dpi, pinned: tc.pinned, focused: true, activeTool: toolRect}
+		w := &Window{imgW: 300, imgH: 200, dpi: tc.dpi, pinned: tc.pinned, focused: true, activeTool: annotate.ToolRect}
 		if err := w.initImageBitmap(makeTestShot(0, 0, 300, 200)); err != nil {
 			t.Fatalf("initImageBitmap: %v", err)
 		}

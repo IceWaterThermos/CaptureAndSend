@@ -3,15 +3,17 @@
 package viewer
 
 import (
+	"image"
+	"image/color"
 	"math"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/glyph"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/win32"
 )
 
-type rgba struct {
-	r, g, b, a uint8
-}
+// rgba는 그리기 색이다. 알파는 미리 곱하지 않은 값이다.
+type rgba color.NRGBA
 
 type captionStyle struct {
 	width          int32
@@ -22,7 +24,7 @@ type captionStyle struct {
 	dpi            int32
 	pinned         bool
 	focused        bool
-	activeTool     Tool
+	activeTool     annotate.Tool
 	canResetNum    bool
 	resetFeedback  bool
 	copiedFeedback bool
@@ -174,8 +176,8 @@ const (
 // 창이 이보다 좁으면 computeToolbarLayout이 둘을 ⋮ 버튼 하나로 접는다.
 func fullToolbarWidth(dpi int32) int32 {
 	s := func(px int32) int32 { return win32.ScaleDPI(px, dpi) }
-	return s(tbPadX) + s(tbColorW)*int32(len(paletteColors)) + s(tbSepW) +
-		s(tbStrokeW)*int32(len(strokeWidths)) + s(tbSepW) +
+	return s(tbPadX) + s(tbColorW)*int32(len(annotate.Palette)) + s(tbSepW) +
+		s(tbStrokeW)*int32(len(annotate.StrokeWidths)) + s(tbSepW) +
 		s(tbActW)*3 + s(tbAIGap) + s(tbAIW) + s(tbPadX)
 }
 
@@ -209,7 +211,7 @@ func computeToolbarLayout(width, capH, tbH, dpi int32, canUndo, canRedo, canClea
 		x += menuW
 	} else {
 		// 1. Color swatches
-		for i := 0; i < len(paletteColors); i++ {
+		for i := 0; i < len(annotate.Palette); i++ {
 			lay.items = append(lay.items, toolbarItem{
 				id:      btnColorBase + i,
 				rect:    win32.Rect{Left: x, Top: y0, Right: x + colorW, Bottom: y1},
@@ -223,7 +225,7 @@ func computeToolbarLayout(width, capH, tbH, dpi int32, canUndo, canRedo, canClea
 		x += sepW
 
 		// 2. Stroke thickness presets
-		for i := 0; i < len(strokeWidths); i++ {
+		for i := 0; i < len(annotate.StrokeWidths); i++ {
 			lay.items = append(lay.items, toolbarItem{
 				id:      btnStrokeBase + i,
 				rect:    win32.Rect{Left: x, Top: y0, Right: x + strokeW, Bottom: y1},
@@ -297,9 +299,9 @@ func renderCaptionBarBGRA(dst []byte, st captionStyle) {
 		rowOff := y * w * 4
 		for x := 0; x < w; x++ {
 			i := rowOff + x*4
-			dst[i+0] = c.b
-			dst[i+1] = c.g
-			dst[i+2] = c.r
+			dst[i+0] = c.B
+			dst[i+1] = c.G
+			dst[i+2] = c.R
 			dst[i+3] = 255
 		}
 	}
@@ -359,9 +361,9 @@ func renderCaptionBarBGRA(dst []byte, st captionStyle) {
 			}
 
 		case btnRect, btnEllipse, btnArrow:
-			isActive := (item.id == btnRect && st.activeTool == toolRect) ||
-				(item.id == btnEllipse && st.activeTool == toolEllipse) ||
-				(item.id == btnArrow && st.activeTool == toolArrow)
+			isActive := (item.id == btnRect && st.activeTool == annotate.ToolRect) ||
+				(item.id == btnEllipse && st.activeTool == annotate.ToolEllipse) ||
+				(item.id == btnArrow && st.activeTool == annotate.ToolArrow)
 			if isActive {
 				pillCol := rgba{37, 99, 235, 255} // #2563EB blue-600
 				if st.pressedBtn == item.id {
@@ -385,16 +387,16 @@ func renderCaptionBarBGRA(dst []byte, st captionStyle) {
 				glyphCol = rgba{241, 245, 249, 255}
 			}
 			stroke := math.Max(1.4, iconScale*0.12)
-			clip := win32.Rect{Left: int32(x0), Top: 0, Right: int32(x1), Bottom: int32(h)}
+			clip := image.Rect(x0, 0, x1, h)
 			switch item.id {
 			case btnRect:
 				hw := math.Max(4.5, iconScale*0.44)
 				hh := math.Max(3.5, iconScale*0.34)
-				drawRectOutlineAA(dst, w, h, clip, cx-hw, cy-hh, cx+hw, cy+hh, stroke, glyphCol)
+				bgraCanvas(dst, w, h).RectOutline(clip, cx-hw, cy-hh, cx+hw, cy+hh, stroke, color.NRGBA(glyphCol))
 			case btnEllipse:
 				rx := math.Max(4.2, iconScale*0.41)
 				ry := math.Max(4.0, iconScale*0.39)
-				drawEllipseOutlineAA(dst, w, h, clip, cx-rx, cy-ry, cx+rx, cy+ry, stroke, glyphCol)
+				bgraCanvas(dst, w, h).EllipseOutline(clip, cx-rx, cy-ry, cx+rx, cy+ry, stroke, color.NRGBA(glyphCol))
 			case btnArrow:
 				drawArrowIconAA(dst, w, h, cx, cy, dpiScale, glyphCol)
 			}
@@ -493,9 +495,9 @@ func renderToolbarBGRA(dst []byte, st toolbarStyle) {
 		rowOff := y * w * 4
 		for x := 0; x < w; x++ {
 			i := rowOff + x*4
-			dst[i+0] = c.b
-			dst[i+1] = c.g
-			dst[i+2] = c.r
+			dst[i+0] = c.B
+			dst[i+1] = c.G
+			dst[i+2] = c.R
 			dst[i+3] = 255
 		}
 	}
@@ -530,7 +532,7 @@ func renderToolbarBGRA(dst []byte, st toolbarStyle) {
 		pressed := item.enabled && st.pressedBtn == item.id
 
 		// Color swatch buttons
-		if item.id >= btnColorBase && item.id < btnColorBase+len(paletteColors) {
+		if item.id >= btnColorBase && item.id < btnColorBase+len(annotate.Palette) {
 			idx := item.id - btnColorBase
 			selected := idx == st.colorIdx
 			if hovered || pressed {
@@ -546,12 +548,12 @@ func renderToolbarBGRA(dst []byte, st toolbarStyle) {
 				drawRingAA(dst, w, h, cx, cy, ringR, 1.5*scale, rgba{241, 245, 249, 255})
 				dotR = 5.0 * scale
 			}
-			fillCircleAA(dst, w, h, cx, cy, dotR, paletteColors[idx])
+			fillCircleAA(dst, w, h, cx, cy, dotR, rgba(annotate.Palette[idx]))
 			continue
 		}
 
 		// Stroke width buttons
-		if item.id >= btnStrokeBase && item.id < btnStrokeBase+len(strokeWidths) {
+		if item.id >= btnStrokeBase && item.id < btnStrokeBase+len(annotate.StrokeWidths) {
 			idx := item.id - btnStrokeBase
 			selected := idx == st.strokeIdx
 			if selected {
@@ -590,10 +592,10 @@ func renderToolbarBGRA(dst []byte, st toolbarStyle) {
 				fillRoundRectAA(dst, w, h, float64(x0+2), float64(padY), float64(x1-2), float64(h-1-padY), pillR, pillCol)
 			}
 			colorIdx := st.colorIdx
-			if colorIdx < 0 || colorIdx >= len(paletteColors) {
+			if colorIdx < 0 || colorIdx >= len(annotate.Palette) {
 				colorIdx = 0
 			}
-			fillCircleAA(dst, w, h, cx-5.5*scale, cy, 5.0*scale, paletteColors[colorIdx])
+			fillCircleAA(dst, w, h, cx-5.5*scale, cy, 5.0*scale, rgba(annotate.Palette[colorIdx]))
 			kebabCol := rgba{203, 213, 225, 255}
 			if st.menuOpen || hovered || pressed {
 				kebabCol = rgba{255, 255, 255, 255}
@@ -665,9 +667,9 @@ func fillRectSolid(dst []byte, w, h, x0, y0, x1, y1 int, c rgba) {
 		row := y * w * 4
 		for x := x0; x < x1; x++ {
 			i := row + x*4
-			dst[i+0] = c.b
-			dst[i+1] = c.g
-			dst[i+2] = c.r
+			dst[i+0] = c.B
+			dst[i+1] = c.G
+			dst[i+2] = c.R
 			dst[i+3] = 255
 		}
 	}
@@ -680,12 +682,12 @@ func blendPixel(dst []byte, w, h, x, y int, c rgba, cov float64) {
 	if cov > 1 {
 		cov = 1
 	}
-	alpha := cov * (float64(c.a) / 255.0)
+	alpha := cov * (float64(c.A) / 255.0)
 	inv := 1.0 - alpha
 	i := (y*w + x) * 4
-	dst[i+0] = uint8(float64(c.b)*alpha + float64(dst[i+0])*inv + 0.5)
-	dst[i+1] = uint8(float64(c.g)*alpha + float64(dst[i+1])*inv + 0.5)
-	dst[i+2] = uint8(float64(c.r)*alpha + float64(dst[i+2])*inv + 0.5)
+	dst[i+0] = uint8(float64(c.B)*alpha + float64(dst[i+0])*inv + 0.5)
+	dst[i+1] = uint8(float64(c.G)*alpha + float64(dst[i+1])*inv + 0.5)
+	dst[i+2] = uint8(float64(c.R)*alpha + float64(dst[i+2])*inv + 0.5)
 	dst[i+3] = 255
 }
 

@@ -32,6 +32,9 @@ const settingsOpenedMessage = "Save the file, then restart CaptureAgent (Quit fr
 // screenPermissionMessage는 화면 기록 권한이 없을 때 보여 줄 알림 본문이다. 권한은 앱을 다시 열어야 적용된다.
 const screenPermissionMessage = "Turn on CaptureAgent for screen recording in System Settings > Privacy & Security, then quit and reopen CaptureAgent."
 
+// loginApprovalMessage는 로그인 항목을 시스템 설정에서 허용해야 할 때 보여 줄 알림 본문이다.
+const loginApprovalMessage = "Turn on CaptureAgent under Login Items in System Settings."
+
 // menuCaptureDelay는 메뉴에서 캡처를 고른 뒤 메뉴가 사라질 때까지 기다리는 시간이다.
 // 기다리지 않으면 사라지는 중인 메뉴가 얼린 화면에 찍힌다.
 const menuCaptureDelay = 200 * time.Millisecond
@@ -152,6 +155,31 @@ func (c *appController) openSettingsFile() {
 	c.app.ShowNotification("Capture Settings", settingsOpenedMessage, false)
 }
 
+// toggleLoginItem은 로그인할 때 자동 시작을 켜거나 끈다. 시스템 설정에서 허용해야 하는 상태면(사용자가 거기서
+// 꺼 둔 경우 등) 그렇게 알리고 로그인 항목 화면을 연다.
+func (c *appController) toggleLoginItem() {
+	state := c.app.LoginItem()
+	var err error
+	switch state {
+	case macapp.LoginItemOff:
+		err = c.app.SetLoginItem(true)
+		state = c.app.LoginItem()
+	case macapp.LoginItemOn:
+		err = c.app.SetLoginItem(false)
+	}
+	if err != nil {
+		log.Printf("[login] %v", err)
+	}
+	// 등록을 부른 결과가 오류여도 승인이 필요한 상태가 되었으면 오류 대신 승인 안내를 보인다.
+	switch {
+	case state == macapp.LoginItemNeedsApproval:
+		c.app.ShowNotification("Allow Open at Login", loginApprovalMessage, true)
+		c.app.OpenLoginItemsSettings()
+	case err != nil:
+		c.app.ShowNotification("Open at Login Error", sentenceCase(err.Error()), true)
+	}
+}
+
 func (c *appController) updateTooltip() {
 	count := 0
 	if c.viewerMgr != nil {
@@ -165,7 +193,7 @@ func (c *appController) onViewerCountChanged(_ int) {
 }
 
 func (c *appController) getMenuState() macapp.MenuState {
-	s := macapp.MenuState{NextNumber: 1, HotkeyRegistered: c.hotkeyRegistered}
+	s := macapp.MenuState{NextNumber: 1, HotkeyRegistered: c.hotkeyRegistered, LoginItem: c.app.LoginItem()}
 	if c.viewerMgr != nil {
 		s.OpenCount = c.viewerMgr.Count()
 		s.NextNumber = c.viewerMgr.NextNumber()
@@ -185,6 +213,8 @@ func (c *appController) onMenuCommand(cmd int) {
 		c.closeAllCaptures()
 	case macapp.CmdResetNumber:
 		c.resetNumbering()
+	case macapp.CmdAutoStart:
+		c.toggleLoginItem()
 	case macapp.CmdExit:
 		c.app.Quit()
 	}

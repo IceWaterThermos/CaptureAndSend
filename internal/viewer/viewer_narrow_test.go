@@ -12,6 +12,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/win32"
 )
 
@@ -266,7 +267,7 @@ func TestStyleMenuPopupOpensAppliesAndCloses(t *testing.T) {
 	click(btnColorBase + 2)
 	click(btnStrokeBase + 2)
 	click(btnEllipse)
-	if w.colorIdx != 2 || w.strokeIdx != 2 || w.activeTool != toolEllipse {
+	if w.colorIdx != 2 || w.strokeIdx != 2 || w.activeTool != annotate.ToolEllipse {
 		t.Fatalf("popup choices not applied: color=%d stroke=%d tool=%v", w.colorIdx, w.strokeIdx, w.activeTool)
 	}
 	if !w.styleMenuOpen() {
@@ -278,7 +279,7 @@ func TestStyleMenuPopupOpensAppliesAndCloses(t *testing.T) {
 	if w.styleMenuOpen() {
 		t.Fatal("Esc must close the popup")
 	}
-	if w.activeTool != toolEllipse {
+	if w.activeTool != annotate.ToolEllipse {
 		t.Fatal("Esc that closes the popup must not also clear the tool")
 	}
 

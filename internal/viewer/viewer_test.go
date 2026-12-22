@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/capture"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/win32"
 )
@@ -161,94 +162,6 @@ func TestFormatCaptionTitleUsesNumberAndTimestamp(t *testing.T) {
 	}
 }
 
-func TestMakeDraggedShapeAndShiftConstraint(t *testing.T) {
-	col := paletteColors[0]
-	// Reverse drag (bottom-right to top-left) must normalize X0<=X1, Y0<=Y1
-	s := MakeDraggedShape(shapeRect, 150, 120, 40, 20, false, 300, 200, col, 4)
-	if s.X0 != 40 || s.Y0 != 20 || s.X1 != 150 || s.Y1 != 120 {
-		t.Fatalf("unexpected normalized rect: %+v", s)
-	}
-
-	// Shift-constrained circle must have equal width and height and stay inside bounds
-	c := MakeDraggedShape(shapeEllipse, 100, 100, 250, 140, true, 300, 180, col, 4)
-	w := c.X1 - c.X0
-	h := c.Y1 - c.Y0
-	if math.Abs(w-h) > 1e-6 {
-		t.Fatalf("expected square/circle bounding box under Shift, got %.2fx%.2f", w, h)
-	}
-	if c.Y1 > 180 || c.X1 > 300 {
-		t.Fatalf("shift-constrained shape exceeded image bounds: %+v", c)
-	}
-
-	// Arrow must preserve drag direction (tail -> tip) even when dragging up-left
-	arr := MakeDraggedShape(shapeArrow, 180, 140, 40, 30, false, 300, 200, col, 4)
-	if arr.X0 != 180 || arr.Y0 != 140 || arr.X1 != 40 || arr.Y1 != 30 {
-		t.Fatalf("arrow must preserve tail->tip direction, got %+v", arr)
-	}
-
-	// Shift-constrained arrow snaps to 45-degree increments
-	snapped := MakeDraggedShape(shapeArrow, 100, 100, 200, 110, true, 300, 200, col, 4)
-	if math.Abs(snapped.Y1-snapped.Y0) > 1e-6 {
-		t.Fatalf("expected horizontal 0-deg snapped arrow, got dy=%.4f", snapped.Y1-snapped.Y0)
-	}
-}
-
-func TestDrawRectAndEllipseOutlineAA(t *testing.T) {
-	const w, h = 200, 160
-	buf := make([]byte, w*h*4)
-	for i := 0; i < len(buf); i += 4 {
-		buf[i+0] = 20
-		buf[i+1] = 20
-		buf[i+2] = 20
-		buf[i+3] = 255
-	}
-	clip := win32.Rect{Left: 10, Top: 10, Right: 190, Bottom: 150}
-	red := rgba{239, 68, 68, 255}
-	blue := rgba{56, 189, 248, 255}
-
-	drawRectOutlineAA(buf, w, h, clip, 20, 20, 90, 80, 4, red)
-	drawEllipseOutlineAA(buf, w, h, clip, 100, 30, 180, 130, 4, blue)
-	drawArrowAA(buf, w, h, clip, 25, 135, 85, 105, 4, paletteColors[1])
-
-	// Midpoint of arrow shaft (55, 120) must be bright amber
-	arrMidOff := (120*w + 55) * 4
-	if buf[arrMidOff+2] < 220 || buf[arrMidOff+1] < 140 {
-		t.Fatalf("expected amber arrow shaft pixel, got BGR=(%d,%d,%d)",
-			buf[arrMidOff], buf[arrMidOff+1], buf[arrMidOff+2])
-	}
-
-	// Center of rect (55, 50) must stay untouched background (20, 20, 20)
-	rectCenterOff := (50*w + 55) * 4
-	if buf[rectCenterOff+2] != 20 || buf[rectCenterOff+1] != 20 || buf[rectCenterOff+0] != 20 {
-		t.Fatalf("rect interior should remain untouched, got BGR=(%d,%d,%d)",
-			buf[rectCenterOff], buf[rectCenterOff+1], buf[rectCenterOff+2])
-	}
-	// Top edge of rect (55, 20) must be bright red
-	rectEdgeOff := (20*w + 55) * 4
-	if buf[rectEdgeOff+2] < 220 {
-		t.Fatalf("expected red stroke on rect top edge, got R=%d", buf[rectEdgeOff+2])
-	}
-
-	// Center of ellipse (140, 80) must stay untouched
-	ellCenterOff := (80*w + 140) * 4
-	if buf[ellCenterOff+0] != 20 || buf[ellCenterOff+1] != 20 || buf[ellCenterOff+2] != 20 {
-		t.Fatalf("ellipse interior should remain untouched, got BGR=(%d,%d,%d)",
-			buf[ellCenterOff], buf[ellCenterOff+1], buf[ellCenterOff+2])
-	}
-	// Rightmost point of ellipse (180, 80) must be sky blue
-	ellEdgeOff := (80*w + 180) * 4
-	if buf[ellEdgeOff+0] < 220 {
-		t.Fatalf("expected blue stroke on ellipse right edge, got B=%d", buf[ellEdgeOff+0])
-	}
-
-	// Alpha must stay 255 everywhere
-	for i := 3; i < len(buf); i += 4 {
-		if buf[i] != 255 {
-			t.Fatalf("expected opaque alpha 255 at byte %d, got %d", i, buf[i])
-		}
-	}
-}
-
 func TestRenderCaptionBarProducesOpaquePixels(t *testing.T) {
 	buf := make([]byte, 360*30*4)
 	renderCaptionBarBGRA(buf, captionStyle{
@@ -260,7 +173,7 @@ func TestRenderCaptionBarProducesOpaquePixels(t *testing.T) {
 		dpi:         96,
 		pinned:      true,
 		focused:     true,
-		activeTool:  toolRect,
+		activeTool:  annotate.ToolRect,
 		canResetNum: true,
 		hoverBtn:    btnResetNum,
 	})
@@ -292,7 +205,7 @@ func TestRenderToolbarAndLayoutHitTest(t *testing.T) {
 	}
 
 	lay := computeToolbarLayout(400, 30, 32, 96, false, false, false)
-	if len(lay.items) != len(paletteColors)+len(strokeWidths)+4 {
+	if len(lay.items) != len(annotate.Palette)+len(annotate.StrokeWidths)+4 {
 		t.Fatalf("unexpected toolbar item count: %d", len(lay.items))
 	}
 	for _, it := range lay.items {
@@ -378,25 +291,25 @@ func TestViewerWindowLifecycleMultipleWindows(t *testing.T) {
 	if w1.IsPinned() || w2.IsPinned() {
 		t.Fatal("expected new capture windows to start unpinned by default")
 	}
-	if w1.ActiveTool() != toolRect {
-		t.Fatalf("expected new capture windows to start with toolRect active, got %v", w1.ActiveTool())
+	if w1.ActiveTool() != annotate.ToolRect {
+		t.Fatalf("expected new capture windows to start with annotate.ToolRect active, got %v", w1.ActiveTool())
 	}
 
 	// Tool toggling + undo/redo/clear lifecycle
-	w1.SetTool(toolEllipse)
-	if w1.ActiveTool() != toolEllipse {
-		t.Fatalf("expected toolEllipse active, got %v", w1.ActiveTool())
+	w1.SetTool(annotate.ToolEllipse)
+	if w1.ActiveTool() != annotate.ToolEllipse {
+		t.Fatalf("expected annotate.ToolEllipse active, got %v", w1.ActiveTool())
 	}
-	w1.SetTool(toolRect)
-	if w1.ActiveTool() != toolRect {
-		t.Fatalf("expected toolRect active, got %v", w1.ActiveTool())
+	w1.SetTool(annotate.ToolRect)
+	if w1.ActiveTool() != annotate.ToolRect {
+		t.Fatalf("expected annotate.ToolRect active, got %v", w1.ActiveTool())
 	}
-	w1.SetTool(toolEllipse)
-	if w1.ActiveTool() != toolEllipse {
-		t.Fatalf("expected toolEllipse active, got %v", w1.ActiveTool())
+	w1.SetTool(annotate.ToolEllipse)
+	if w1.ActiveTool() != annotate.ToolEllipse {
+		t.Fatalf("expected annotate.ToolEllipse active, got %v", w1.ActiveTool())
 	}
-	w1.addShape(Shape{Kind: shapeRect, X0: 10, Y0: 10, X1: 80, Y1: 60, Color: paletteColors[0], Stroke: 4})
-	w1.addShape(Shape{Kind: shapeEllipse, X0: 90, Y0: 20, X1: 180, Y1: 120, Color: paletteColors[3], Stroke: 4})
+	w1.addShape(annotate.Shape{Kind: annotate.KindRect, X0: 10, Y0: 10, X1: 80, Y1: 60, Color: annotate.Palette[0], Stroke: 4})
+	w1.addShape(annotate.Shape{Kind: annotate.KindEllipse, X0: 90, Y0: 20, X1: 180, Y1: 120, Color: annotate.Palette[3], Stroke: 4})
 	if pngBytes, err := w1.ExportPNGBytes(); err != nil || len(pngBytes) < 100 {
 		t.Fatalf("ExportPNGBytes failed: len=%d err=%v", len(pngBytes), err)
 	}
@@ -413,9 +326,9 @@ func TestViewerWindowLifecycleMultipleWindows(t *testing.T) {
 		t.Fatalf("expected 0 shapes after ClearShapes, got %d", len(w1.Shapes()))
 	}
 	// Clicking active tool again closes active tool
-	w1.SetTool(toolEllipse)
-	if w1.ActiveTool() != toolNone {
-		t.Fatalf("expected toolNone after toggling active tool off, got %v", w1.ActiveTool())
+	w1.SetTool(annotate.ToolEllipse)
+	if w1.ActiveTool() != annotate.ToolNone {
+		t.Fatalf("expected annotate.ToolNone after toggling active tool off, got %v", w1.ActiveTool())
 	}
 
 	w1.SetPinned(true)
@@ -580,24 +493,24 @@ func TestVisualDumpStates(t *testing.T) {
 
 	// 2. Rectangle tool active, empty shapes, pinned
 	wMain.pinned = true
-	wMain.activeTool = toolRect
+	wMain.activeTool = annotate.ToolRect
 	wMain.colorIdx = 0
 	wMain.strokeIdx = 1
 	wMain.hoverBtn = btnResetNum
 	saveWindowPNG("02_rect_mode_pinned.png", wMain, 522, 403)
 
 	// 3. Arrow tool active + numbered shapes 1..6 + live arrow preview (#7)
-	wMain.activeTool = toolArrow
+	wMain.activeTool = annotate.ToolArrow
 	wMain.colorIdx = 0 // Red
 	wMain.strokeIdx = 1
 	wMain.hoverBtn = btnCopy
-	for _, s := range []Shape{
-		{Kind: shapeRect, X0: 36, Y0: 70, X1: 176, Y1: 130, Color: paletteColors[0], Stroke: 4.0},
-		{Kind: shapeEllipse, X0: 210, Y0: 32, X1: 350, Y1: 142, Color: paletteColors[3], Stroke: 4.0},
-		{Kind: shapeEllipse, X0: 42, Y0: 205, X1: 290, Y1: 255, Color: paletteColors[1], Stroke: 3.5},
-		{Kind: shapeRect, X0: 310, Y0: 196, X1: 470, Y1: 306, Color: paletteColors[2], Stroke: 6.5},
-		{Kind: shapeArrow, X0: 475, Y0: 55, X1: 362, Y1: 86, Color: paletteColors[0], Stroke: 4.0},
-		{Kind: shapeArrow, X0: 70, Y0: 322, X1: 145, Y1: 262, Color: paletteColors[3], Stroke: 5.5},
+	for _, s := range []annotate.Shape{
+		{Kind: annotate.KindRect, X0: 36, Y0: 70, X1: 176, Y1: 130, Color: annotate.Palette[0], Stroke: 4.0},
+		{Kind: annotate.KindEllipse, X0: 210, Y0: 32, X1: 350, Y1: 142, Color: annotate.Palette[3], Stroke: 4.0},
+		{Kind: annotate.KindEllipse, X0: 42, Y0: 205, X1: 290, Y1: 255, Color: annotate.Palette[1], Stroke: 3.5},
+		{Kind: annotate.KindRect, X0: 310, Y0: 196, X1: 470, Y1: 306, Color: annotate.Palette[2], Stroke: 6.5},
+		{Kind: annotate.KindArrow, X0: 475, Y0: 55, X1: 362, Y1: 86, Color: annotate.Palette[0], Stroke: 4.0},
+		{Kind: annotate.KindArrow, X0: 70, Y0: 322, X1: 145, Y1: 262, Color: annotate.Palette[3], Stroke: 5.5},
 	} {
 		wMain.addShape(s)
 	}
@@ -622,7 +535,7 @@ func TestVisualDumpStates(t *testing.T) {
 	wMain.pinned = true
 	wMain.focused = true
 	wMain.copiedFeedback = false
-	wMain.activeTool = toolNone
+	wMain.activeTool = annotate.ToolNone
 	saveWindowPNG("05_zoomed_150pct.png", wMain, 782, 573)
 
 	// 6. Small capture (120x90) auto-scaled until the longer side reaches 330px, with the full toolbar
@@ -633,11 +546,11 @@ func TestVisualDumpStates(t *testing.T) {
 	wSmall.dpi = 96
 	wSmall.rebuildFont()
 	smallInit := ComputeInitialRect(200, 200, 120, 90, win32.Rect{Left: 0, Top: 0, Right: 1920, Bottom: 1040}, 62, 1, 172, 36, 330)
-	wSmall.activeTool = toolArrow
-	for _, s := range []Shape{
-		{Kind: shapeRect, X0: 12, Y0: 14, X1: 68, Y1: 42, Color: paletteColors[0], Stroke: 2.0},
-		{Kind: shapeEllipse, X0: 44, Y0: 48, X1: 108, Y1: 82, Color: paletteColors[1], Stroke: 2.0},
-		{Kind: shapeArrow, X0: 14, Y0: 78, X1: 46, Y1: 56, Color: paletteColors[3], Stroke: 2.0},
+	wSmall.activeTool = annotate.ToolArrow
+	for _, s := range []annotate.Shape{
+		{Kind: annotate.KindRect, X0: 12, Y0: 14, X1: 68, Y1: 42, Color: annotate.Palette[0], Stroke: 2.0},
+		{Kind: annotate.KindEllipse, X0: 44, Y0: 48, X1: 108, Y1: 82, Color: annotate.Palette[1], Stroke: 2.0},
+		{Kind: annotate.KindArrow, X0: 14, Y0: 78, X1: 46, Y1: 56, Color: annotate.Palette[3], Stroke: 2.0},
 	} {
 		wSmall.addShape(s)
 	}
@@ -646,11 +559,11 @@ func TestVisualDumpStates(t *testing.T) {
 	// 7. High-DPI (144 DPI = 150%) with numbered badges & white badge contrast test
 	wMain.dpi = 144
 	wMain.rebuildFont()
-	wMain.activeTool = toolRect
+	wMain.activeTool = annotate.ToolRect
 	wMain.colorIdx = 4 // White
 	wMain.strokeIdx = 1
 	wMain.hoverBtn = btnUndo
-	wMain.addShape(Shape{Kind: shapeRect, X0: 380, Y0: 120, X1: 490, Y1: 175, Color: paletteColors[4], Stroke: 3.0})
+	wMain.addShape(annotate.Shape{Kind: annotate.KindRect, X0: 380, Y0: 120, X1: 490, Y1: 175, Color: annotate.Palette[4], Stroke: 3.0})
 	saveWindowPNG("07_high_dpi_150_badges.png", wMain, 640, 510)
 
 	// 8. 세로로 좁은 캡처(40x300): 최소 너비 창에 양옆 여백을 두고, 툴바는 ⋮로 접힌다
@@ -664,7 +577,7 @@ func TestVisualDumpStates(t *testing.T) {
 	saveWindowPNG("08_narrow_tall_capture.png", wNarrow, narrowInit.Width(), narrowInit.Height())
 
 	// 9. 툴바만 접히고 그리기 도구는 캡션에 남는 너비
-	wSmall.activeTool = toolRect
+	wSmall.activeTool = annotate.ToolRect
 	wSmall.hoverBtn = btnStyleMenu
 	saveWindowPNG("09_collapsed_toolbar_250.png", wSmall, 250, 250*90/120+62+1)
 }

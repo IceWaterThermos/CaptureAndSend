@@ -6,6 +6,7 @@ import "fmt"
 const (
 	CmdCapture     = 1001
 	CmdCloseAll    = 1002
+	CmdAutoStart   = 1003
 	CmdResetNumber = 1004
 	CmdOpenFolder  = 1007
 	CmdOpenConfig  = 1008
@@ -20,6 +21,7 @@ type MenuState struct {
 	OpenCount        int
 	NextNumber       int
 	HotkeyRegistered bool
+	LoginItem        LoginItemState
 }
 
 // MenuItem은 메뉴 막대 메뉴의 항목 하나다.
@@ -27,6 +29,7 @@ type MenuItem struct {
 	Title   string
 	Cmd     int // 0이면 누를 수 없는 항목
 	Enabled bool
+	Checked bool // 앞에 체크 표시가 있는지
 	// Separator가 true면 구분선이고 다른 필드는 쓰지 않는다.
 	Separator bool
 	// KeyEquivalent는 메뉴 오른쪽에 보일 단축키 글자(예: "a", "q")다. 없으면 ""다.
@@ -63,8 +66,25 @@ func MenuItems(s MenuState) []MenuItem {
 		closeAll,
 		reset,
 		sep,
+		autoStartItem(s.LoginItem),
+		sep,
 		{Title: "Quit CaptureAgent", Cmd: CmdExit, Enabled: true, KeyEquivalent: "q"},
 	}
+}
+
+// autoStartItem은 로그인할 때 자동 시작 항목이다. 켜져 있으면 체크가 보이고, 앱 번들이 아니면 누를 수 없다.
+// 시스템 설정에서 허용해야 하는 상태면 체크 없이 문구로 알리며, 누르면 시스템 설정을 연다.
+func autoStartItem(state LoginItemState) MenuItem {
+	it := MenuItem{
+		Title:   "Open at Login",
+		Cmd:     CmdAutoStart,
+		Enabled: state != LoginItemUnavailable,
+		Checked: state == LoginItemOn,
+	}
+	if state == LoginItemNeedsApproval {
+		it.Title = "Open at Login (Allow in System Settings…)"
+	}
+	return it
 }
 
 // statusLine은 메뉴 맨 위의 비활성 상태 줄이다.

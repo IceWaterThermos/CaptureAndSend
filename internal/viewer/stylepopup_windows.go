@@ -3,11 +3,14 @@
 package viewer
 
 import (
+	"image"
+	"image/color"
 	"math"
 	"sync"
 	"syscall"
 	"unsafe"
 
+	"github.com/IceWaterThermos/CaptureAndSend/internal/annotate"
 	"github.com/IceWaterThermos/CaptureAndSend/internal/win32"
 )
 
@@ -72,11 +75,11 @@ func computeStylePopupLayout(dpi int32, includeTools bool) stylePopupLayout {
 		add(btnArrow)
 		sep()
 	}
-	for i := range paletteColors {
+	for i := range annotate.Palette {
 		add(btnColorBase + i)
 	}
 	sep()
-	for i := range strokeWidths {
+	for i := range annotate.StrokeWidths {
 		add(btnStrokeBase + i)
 	}
 	lay.height = y + s(popupPadY)
@@ -94,7 +97,7 @@ func (lay stylePopupLayout) itemAt(x, y int32) (popupItem, bool) {
 
 type stylePopupStyle struct {
 	dpi        int32
-	activeTool Tool
+	activeTool annotate.Tool
 	colorIdx   int
 	strokeIdx  int
 	hoverID    int
@@ -138,9 +141,9 @@ func renderStylePopupBGRA(dst []byte, lay stylePopupLayout, st stylePopupStyle) 
 
 		switch {
 		case it.id == btnRect || it.id == btnEllipse || it.id == btnArrow:
-			active := (it.id == btnRect && st.activeTool == toolRect) ||
-				(it.id == btnEllipse && st.activeTool == toolEllipse) ||
-				(it.id == btnArrow && st.activeTool == toolArrow)
+			active := (it.id == btnRect && st.activeTool == annotate.ToolRect) ||
+				(it.id == btnEllipse && st.activeTool == annotate.ToolEllipse) ||
+				(it.id == btnArrow && st.activeTool == annotate.ToolArrow)
 			glyph := rgba{148, 163, 184, 255}
 			switch {
 			case active && hovered:
@@ -155,21 +158,21 @@ func renderStylePopupBGRA(dst []byte, lay stylePopupLayout, st stylePopupStyle) 
 			}
 			iconScale := math.Min(float64(y1-y0)*0.48, float64(x1-x0)*0.44)
 			stroke := math.Max(1.4, iconScale*0.12)
-			clip := win32.Rect{Left: int32(x0), Top: int32(y0), Right: int32(x1), Bottom: int32(y1)}
+			clip := image.Rect(x0, y0, x1, y1)
 			switch it.id {
 			case btnRect:
 				hw := math.Max(4.5, iconScale*0.44)
 				hh := math.Max(3.5, iconScale*0.34)
-				drawRectOutlineAA(dst, w, h, clip, cx-hw, cy-hh, cx+hw, cy+hh, stroke, glyph)
+				bgraCanvas(dst, w, h).RectOutline(clip, cx-hw, cy-hh, cx+hw, cy+hh, stroke, color.NRGBA(glyph))
 			case btnEllipse:
 				rx := math.Max(4.2, iconScale*0.41)
 				ry := math.Max(4.0, iconScale*0.39)
-				drawEllipseOutlineAA(dst, w, h, clip, cx-rx, cy-ry, cx+rx, cy+ry, stroke, glyph)
+				bgraCanvas(dst, w, h).EllipseOutline(clip, cx-rx, cy-ry, cx+rx, cy+ry, stroke, color.NRGBA(glyph))
 			case btnArrow:
 				drawArrowIconAA(dst, w, h, cx, cy, scale, glyph)
 			}
 
-		case it.id >= btnColorBase && it.id < btnColorBase+len(paletteColors):
+		case it.id >= btnColorBase && it.id < btnColorBase+len(annotate.Palette):
 			idx := it.id - btnColorBase
 			if hovered {
 				pill(rgba{45, 55, 72, 255})
@@ -179,9 +182,9 @@ func renderStylePopupBGRA(dst []byte, lay stylePopupLayout, st stylePopupStyle) 
 				drawRingAA(dst, w, h, cx, cy, 8.1*scale, 1.5*scale, rgba{241, 245, 249, 255})
 				dotR = 5.0 * scale
 			}
-			fillCircleAA(dst, w, h, cx, cy, dotR, paletteColors[idx])
+			fillCircleAA(dst, w, h, cx, cy, dotR, rgba(annotate.Palette[idx]))
 
-		case it.id >= btnStrokeBase && it.id < btnStrokeBase+len(strokeWidths):
+		case it.id >= btnStrokeBase && it.id < btnStrokeBase+len(annotate.StrokeWidths):
 			idx := it.id - btnStrokeBase
 			selected := idx == st.strokeIdx
 			dotCol := rgba{203, 213, 225, 255}
@@ -250,7 +253,7 @@ func (w *Window) openStyleMenu() {
 	}
 	var rc win32.Rect
 	procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&rc)))
-	tb := computeToolbarLayout(rc.Width(), w.captionHeight(), w.toolbarHeight(), w.dpi, w.CanUndo(), w.CanRedo(), len(w.shapes) > 0)
+	tb := computeToolbarLayout(rc.Width(), w.captionHeight(), w.toolbarHeight(), w.dpi, w.notes.CanUndo(), w.notes.CanRedo(), w.notes.Len() > 0)
 	var anchor win32.Rect
 	found := false
 	for _, it := range tb.items {

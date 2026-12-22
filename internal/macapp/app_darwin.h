@@ -23,7 +23,8 @@ void macappShutdown(void);
 // macappMenuClear는 메뉴의 항목을 모두 지운다.
 void macappMenuClear(void);
 // macappMenuAddItem은 메뉴 끝에 항목 하나를 붙인다.
-void macappMenuAddItem(const char *title, int cmd, bool enabled, bool separator, const char *keyEquivalent, bool shift);
+void macappMenuAddItem(const char *title, int cmd, bool enabled, bool checked, bool separator,
+                       const char *keyEquivalent, bool shift);
 
 // macappDispatch는 핸들 h의 Go 함수를 메인 스레드에서 비동기로 실행한다. 어느 스레드에서나 부를 수 있다.
 void macappDispatch(uintptr_t h);
@@ -34,6 +35,23 @@ void macappSetTooltip(const char *text);
 bool macappHasBundleID(void);
 // macappNotify는 알림 센터에 알림을 올린다. 처음 부를 때 알림 권한을 요청한다.
 void macappNotify(const char *title, const char *body);
+
+// 로그인 항목의 상태다. Go의 LoginItemState가 이 값을 그대로 쓴다. 앱 번들이 아닐 때의 값(0)은 Go 쪽이 정한다.
+enum {
+	kMacappLoginItemOff = 1,
+	kMacappLoginItemOn = 2,
+	kMacappLoginItemNeedsApproval = 3,
+};
+
+// 아래 세 함수는 앱 번들로 실행 중일 때만 부른다. guitest 빌드에서는 실제 로그인 항목 대신 가짜를 쓴다.
+
+// macappLoginItemStatus는 이 앱의 로그인 항목 상태(kMacappLoginItem...)를 읽는다.
+int macappLoginItemStatus(void);
+// macappSetLoginItem은 로그인 항목을 등록하거나 해제한다. 성공하면 NULL이고, 실패하면 오류 설명을 돌려주며
+// 부른 쪽이 free한다.
+char *macappSetLoginItem(bool on);
+// macappOpenLoginItemsSettings는 시스템 설정의 로그인 항목 화면을 연다.
+void macappOpenLoginItemsSettings(void);
 
 #ifdef MACAPP_GUITEST
 // 화면 테스트(빌드 태그 guitest)에서만 있다. 실행 루프가 도는 동안에는 메인 스레드에서 부른다. 실행 루프가
@@ -52,7 +70,7 @@ typedef struct {
 
 // MacappGTItem은 메뉴 항목 하나다.
 typedef struct {
-	bool separator, enabled, hasAction, targetIsController;
+	bool separator, enabled, checked, hasAction, targetIsController;
 	int tag;
 	unsigned long mods;
 	char title[256];
@@ -75,6 +93,11 @@ int32_t macappGTPostHotkey(bool valid);
 bool macappGTHotkeyRegistered(void);
 // macappGTShouldTerminate는 시스템이 앱을 끝내려 할 때 부르는 applicationShouldTerminate:를 부르고 답을 돌려준다.
 int macappGTShouldTerminate(void);
+// macappGTSetLoginItem은 가짜 로그인 항목의 지금 상태를 정하고 호출 횟수를 0으로 되돌린다. after가 0이 아니면
+// 다음 등록·해제 뒤의 상태가 after이고, error가 비어 있지 않으면 등록·해제가 이 설명으로 실패한다.
+void macappGTSetLoginItem(int status, int after, const char *error);
+// macappGTLoginItemCalls는 등록, 해제, 시스템 설정 열기를 부른 횟수를 알려 준다.
+void macappGTLoginItemCalls(int *registers, int *unregisters, int *settingsOpens);
 #endif
 
 #endif

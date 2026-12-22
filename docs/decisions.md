@@ -103,9 +103,9 @@
 
 ## D-viewer-style-persistence
 
-- 결정 날짜: 2026-12-17
+- 결정 날짜: 2026-12-22
 - 배경: 새 캡처 창은 항상 기본 색상과 두께로 시작해서 매번 다시 골라야 했다.
-- 결정: 마지막으로 고른 색상과 두께를 관리자에 기억하고 `%LOCALAPPDATA%\CaptureAgent\viewer_config.json`에 저장한다. 새 캡처 창과 재시작 후 첫 창이 그 값으로 시작한다. 이미 열린 다른 창의 선택은 바꾸지 않는다.
+- 결정: 마지막으로 고른 색상과 두께를 관리자에 기억하고 `%LOCALAPPDATA%\CaptureAgent\viewer_config.json`에 저장한다(맥은 `~/Library/Application Support/CaptureAgent/viewer_config.json`). 새 캡처 창과 재시작 후 첫 창이 그 값으로 시작한다. 이미 열린 다른 창의 선택은 바꾸지 않는다.
 - 검토한 대안: 세션 동안만 기억하는 방식은 재시작 후 다시 골라야 해서 제외했다.
 - 영향: 설정 파일이 없거나 깨졌거나 값이 범위를 벗어나면 기본값(빨강, 중간 두께)을 쓴다.
 
@@ -215,26 +215,28 @@
 
 ## D-macos-port
 
-- 결정 날짜: 2026-12-21
+- 결정 날짜: 2026-12-22
 - 배경: 맥에서도 같은 방식(단축키로 영역을 찍어 떠 있는 창으로 비교하고, 리프레쉬 폴더에 자동 저장)으로 쓰고 싶다는 요청이 있었다. 기존 코드는 대부분 Win32 호출에 묶여 있고, 그대로 쓸 수 있는 것은 저장(`internal/capstore`), 압정 모양(`internal/glyph`), 아이콘 그림(`internal/appicon`) 정도다.
 - 결정:
   - 맥 판은 같은 저장소, 같은 Go 모듈에 darwin 전용 패키지로 둔다. `internal/macapp`은 메뉴 막대 아이콘·메뉴·전역 단축키·알림을, `internal/maccapture`는 화면 얼리기와 영역 선택 오버레이를, `internal/macviewer`는 떠 있는 캡처 창을 맡는다. AppKit 코드는 Objective-C(ARC)로 쓰고 cgo로 붙인다. Windows 판은 지금처럼 cgo 없이 빌드된다.
-  - Windows 패키지(`capture`, `viewer`, `tray`)를 공용 인터페이스로 바꾸지 않고 맥 패키지를 따로 둔다. 두 판이 함께 쓰는 것은 `capstore`, `glyph`, `appicon`과 main 패키지의 문구·로그 도우미(`messages.go`, `logging.go`)다. 맥 판의 메뉴 명령 번호, 캡처 창 크기 규칙, 색은 Windows 판과 같게 둔다.
+  - Windows 패키지(`capture`, `viewer`, `tray`)를 공용 인터페이스로 바꾸지 않고 맥 패키지를 따로 둔다. 두 판이 함께 쓰는 것은 `annotate`(주석의 계산·그리기·실행 취소·마지막 색과 두께), `capstore`, `glyph`, `appicon`과 main 패키지의 문구·로그 도우미(`messages.go`, `logging.go`)다. 창 시스템을 부르지 않는 코드만 함께 쓰고, 도구 막대와 ⋮ 메뉴의 배치·입력은 판마다 따로 둔다. 맥 판의 메뉴 명령 번호, 캡처 창 크기 규칙, 색은 Windows 판과 같게 둔다.
   - 지원 범위는 macOS 14 이상이다. 화면은 ScreenCaptureKit(`SCScreenshotManager`)으로 이 앱의 창을 뺀 채 얼린다. 최소 버전은 빌드 스크립트가 `MACOSX_DEPLOYMENT_TARGET=14.0`과 cgo 플래그(`CGO_CFLAGS`, `CGO_LDFLAGS`의 `-mmacosx-version-min=14.0`)로 함께 정한다. Go 빌드 캐시는 앞의 환경 변수를 구분하지 않아, cgo 플래그에도 넣어야 빌드하는 맥의 버전으로 만든 목적 파일이 섞이지 않는다.
   - 화면 얼리기는 10초 안에 끝나지 않으면 실패로 끝낸다. macOS가 결과를 주지 않을 때 세션이 열린 채 남아 새 캡처가 조용히 무시되는 일을 막는다. 오버레이가 열린 동안 화면 구성이 바뀌면 캡처를 취소한다.
   - 오버레이는 앱을 활성화하지 않고도 키 창이 되는 패널(`NSWindowStyleMaskNonactivatingPanel`)이다. macOS 14부터 앱 활성화는 요청일 뿐이라, 보통 창이면 Esc가 오버레이로 오지 않을 수 있기 때문이다.
   - 전역 단축키는 `⌘⇧A`이고 Carbon `RegisterEventHotKey`로 등록한다. 손쉬운 사용 권한이 필요 없는 방식이다.
-  - 1단계 범위는 메뉴 막대 아이콘과 메뉴, `⌘⇧A`, 한 화면 안의 영역 캡처, 떠 있는 캡처 창(고정, 복사, Reset#1, 비율을 지키는 크기 조절), 리프레쉬 폴더 저장이다. 영상 녹화, AI Chat, 주석(그리기) 도구, 로그인 시 자동 시작, 오버레이의 Screenshot / Video 막대는 넣지 않는다.
+  - 지금 범위는 메뉴 막대 아이콘과 메뉴, `⌘⇧A`, 한 화면 안의 영역 캡처, 떠 있는 캡처 창(고정, 복사, Reset#1, 비율을 지키는 크기 조절, 주석 도구), 리프레쉬 폴더 저장, 로그인할 때 자동 시작이다. 영상 녹화, AI Chat, 오버레이의 Screenshot / Video 막대는 아직 없다.
+  - 주석은 원본 그림의 픽셀 좌표로 기억하고, 창에는 화면 배율에 맞춘 투명한 그림을 만들어 원본 위에 겹쳐 그린다. 복사와 저장에는 원본 해상도에 주석을 그린 그림을 쓴다. ⋮ 메뉴는 키 창이 되지 않는 자식 창이라, 메뉴가 열려 있어도 단축키는 캡처 창이 받는다.
+  - 로그인할 때 자동 시작은 `SMAppService.mainAppService`로 등록한다. 상태를 설정 파일에 따로 저장하지 않고 메뉴를 열 때마다 시스템에서 읽어, 사용자가 시스템 설정에서 바꾼 것이 바로 보인다. 시스템 설정에서 허용해야 하는 상태면 메뉴 문구로 알리고, 누르면 로그인 항목 화면을 연다.
   - 앱은 `build/macos/build.sh`로 `dist/CaptureAgent.app` 번들을 만든다. Dock 아이콘 없이 메뉴 막대에만 보이고(`LSUIElement`), 번들 ID는 `com.icewaterthermos.captureagent`다. 기본 서명은 ad-hoc이고 `--sign`으로 서명 신원을 줄 수 있다.
-  - 맥의 데이터 위치: 설정은 `~/Library/Application Support/CaptureAgent/storage_config.json`, 로그는 `~/Library/Logs/CaptureAgent/captureagent.log`, 캡처는 `~/Pictures/CaptureAgent/<YYYYMMDD_HHMMSS>/`다. 설정의 `folder`는 절대 경로, `~/`, `$이름`을 받는다. 시동 디스크는 최상위와 그 바로 아래 폴더를, 다른 디스크는 최상위(`/Volumes/<디스크 이름>`)만 거부한다. 시동 디스크의 최상위는 `/`, `/System/Volumes/Data`와 각각의 아래에 있는 `private`로 본다. 맥의 기본 디스크처럼 대소문자는 구분하지 않는다. 심볼릭 링크를 풀면 이런 폴더가 되는 경로(`/Volumes/Macintosh HD` 등)도 거부한다.
+  - 맥의 데이터 위치: 설정은 `~/Library/Application Support/CaptureAgent/`의 `storage_config.json`과 `viewer_config.json`(마지막 색과 두께), 로그는 `~/Library/Logs/CaptureAgent/captureagent.log`, 캡처는 `~/Pictures/CaptureAgent/<YYYYMMDD_HHMMSS>/`다. 설정의 `folder`는 절대 경로, `~/`, `$이름`을 받는다. 시동 디스크는 최상위와 그 바로 아래 폴더를, 다른 디스크는 최상위(`/Volumes/<디스크 이름>`)만 거부한다. 시동 디스크의 최상위는 `/`, `/System/Volumes/Data`와 각각의 아래에 있는 `private`로 본다. 맥의 기본 디스크처럼 대소문자는 구분하지 않는다. 심볼릭 링크를 풀면 이런 폴더가 되는 경로(`/Volumes/Macintosh HD` 등)도 거부한다.
   - 맥에서 오래된 리프레쉬 폴더를 정리할 때는 앱 파일과 함께 Finder가 남긴 `.DS_Store`와 앱 파일의 짝 파일(`._01.png` 등)도 지운다. 이 파일이 남으면 폴더를 지울 수 없기 때문이다.
   - 설정 파일은 `.json`에 연결된 앱으로 열고, 연결된 앱이 없으면 기본 텍스트 편집기로 연다.
   - 두 번째로 실행하면 데이터 폴더의 잠금 파일(`captureagent.lock`)을 잡지 못해 바로 끝난다.
   - 종료 신호(SIGTERM, SIGINT, SIGHUP)를 받으면 메뉴의 Quit처럼 끝내, 열린 창을 닫고 아직 쓰지 않은 캡처를 마저 저장한다. 로그아웃과 시스템 종료는 `applicationShouldTerminate:`로 같은 정리를 지난다.
-  - 화면 동작은 빌드 태그 `guitest`가 붙은 화면 테스트로 확인한다. `build/macos/guitest.sh`가 패키지마다 테스트 바이너리를 앱 번들로 감싸 `open`으로 로그인 세션에서 띄운다(SSH에서 바로 띄운 프로세스는 창 서버에 붙지 못한다). 테스트는 실제 마우스와 키보드를 쓰지 않고 이 프로세스 안에서 만든 이벤트를 자기 창에 바로 보내며, 화면이 잠겨 있어도 돈다. `guitest` 빌드에서만 들어가는 연결점을 둔다. 오버레이(`MACCAPTURE_GUITEST`)는 화면 기록 권한 없이 시험하도록 테스트가 만든 그림을 얼린 화면 대신 넣는다. 메뉴 막대(`MACAPP_GUITEST`)는 메뉴 막대 아이콘과 메뉴를 들여다보고 메뉴 항목·단축키 이벤트를 앱 안에서 만들며, 알림 센터를 쓰지 않아 테스트 앱이 알림 권한을 요청하지 않는다. 캡처 창(`MACVIEWER_GUITEST`)은 사용자 클립보드 대신 이름 붙인 테스트 클립보드에 복사한다. 공용 도우미는 `internal/macguitest`에 둔다. 배포 빌드에는 이 연결점이 들어가지 않는다.
+  - 화면 동작은 빌드 태그 `guitest`가 붙은 화면 테스트로 확인한다. `build/macos/guitest.sh`가 패키지마다 테스트 바이너리를 앱 번들로 감싸 `open`으로 로그인 세션에서 띄운다(SSH에서 바로 띄운 프로세스는 창 서버에 붙지 못한다). 테스트는 실제 마우스와 키보드를 쓰지 않고 이 프로세스 안에서 만든 이벤트를 자기 창에 바로 보내며, 화면이 잠겨 있어도 돈다. `guitest` 빌드에서만 들어가는 연결점을 둔다. 오버레이(`MACCAPTURE_GUITEST`)는 화면 기록 권한 없이 시험하도록 테스트가 만든 그림을 얼린 화면 대신 넣는다. 메뉴 막대(`MACAPP_GUITEST`)는 메뉴 막대 아이콘과 메뉴를 들여다보고 메뉴 항목·단축키 이벤트를 앱 안에서 만들며, 알림 센터를 쓰지 않아 테스트 앱이 알림 권한을 요청하지 않는다. 로그인 항목도 메모리 안의 가짜를 써서 맥의 로그인 항목이 바뀌지 않는다. 캡처 창(`MACVIEWER_GUITEST`)은 사용자 클립보드 대신 이름 붙인 테스트 클립보드에 복사한다. 공용 도우미는 `internal/macguitest`에 둔다. 배포 빌드에는 이 연결점이 들어가지 않는다.
 - 검토한 대안:
   - Swift로 맥 앱을 따로 만들기: 저장·번호·설정 규칙을 두 언어로 따로 두게 되어 제외했다.
-  - `capture`·`viewer`·`tray`를 플랫폼 공용 인터페이스로 다시 짜기: Windows 코드를 크게 바꿔야 해서 1단계에서는 제외했다.
+  - `capture`·`viewer`·`tray`를 플랫폼 공용 인터페이스로 다시 짜기: Windows 코드를 크게 바꿔야 해서 제외했다. 창 시스템을 부르지 않는 부분만 공용 패키지로 뺀다.
   - cgo 없이 Objective-C 런타임을 부르는 라이브러리(purego 등): 콜백 블록을 다루기 번거롭고 외부 의존성이 생겨 제외했다.
   - `CGWindowListCreateImage`로 화면 얻기: macOS 15부터 쓸 수 없어 제외했다.
   - 화면 테스트를 XCUITest나 `CGEventPost`로 실제 입력을 넣어 돌리기: 손쉬운 사용 권한이 필요하고, 실제 커서와 키보드를 움직여 맥을 쓰는 사람의 작업에 끼어들어 제외했다.
@@ -242,11 +244,12 @@
   - 맥에서 빌드하려면 macOS 14 SDK 이상이 든 Xcode 15 또는 Xcode 명령행 도구 15 이상이 필요하다. macOS 15 SDK부터 있는 크기 조절 커서 API는 SDK 버전으로 감싸 옛 SDK에서도 빌드된다. Windows CI는 맥 코드를 빌드하지 않는다.
   - 앱이 도는 동안 `⌘⇧A`는 다른 앱의 같은 단축키(Finder의 응용 프로그램으로 이동 등)를 가린다.
   - 처음 캡처할 때 화면 기록 권한을 요청하고, 사용자가 시스템 설정에서 허용한 뒤 앱을 다시 열어야 찍힌다. ad-hoc 서명은 빌드할 때마다 서명이 바뀌어, 다시 빌드하면 권한을 다시 허용해야 할 수 있다. 같은 서명 신원으로 서명하면 유지된다.
-  - 맥 판 1단계의 캡처 창에는 주석 도구와 AI Chat 버튼이 없다. 캡처 파일 이름과 리프레쉬 폴더 규칙은 Windows 판과 같다.
+  - 맥 판의 캡처 창에는 AI Chat 버튼이 없다. 캡처 파일 이름과 리프레쉬 폴더 규칙은 Windows 판과 같다.
   - 화면 테스트는 창에 이벤트를 바로 보내거나 Go 처리 함수를 직접 부르므로 아래는 확인하지 못한다. 이 부분은 맥 앞에서 직접 확인해야 한다.
-    - 앱이 맨 앞으로 나오는지와 키 입력이 키 창으로 가는지(`[NSApp activate]`, 키 창에서 받는 ⌘C·⌘W의 `performKeyEquivalent:`, 오버레이의 Esc), 키 창이 바뀔 때의 캡션 색(`windowDidBecomeKey:`·`windowDidResignKey:`, 테스트는 포커스 값을 직접 바꾼다)
+    - 앱이 맨 앞으로 나오는지와 키 입력이 키 창으로 가는지(`[NSApp activate]`, 키 창에서 받는 ⌘C·⌘W·⌘Z·⇧⌘Z의 `performKeyEquivalent:`, 오버레이의 Esc), 키 창이 바뀔 때의 캡션 색(`windowDidBecomeKey:`·`windowDidResignKey:`, 테스트는 포커스 값을 직접 바꾼다)
     - 실제 ⌘⇧A 키 입력에서 Carbon 단축키 이벤트가 오는지(테스트는 단축키 이벤트를 직접 만든다)
-    - 마우스 추적 영역에서 오는 호버와 툴팁(테스트는 이동 처리 함수를 직접 부른다), 커서 모양
+    - 마우스 추적 영역에서 오는 호버와 툴팁(테스트는 이동 처리 함수를 직접 부른다), 커서 모양(도구가 켜져 있을 때 그림 위의 초록 십자)
+    - 로그인 항목의 실제 등록·해제와 다음 로그인 때 앱이 실행되는지(테스트는 가짜를 쓴다). ad-hoc 서명한 앱도 등록되는지 함께 확인한다.
     - 캡처 창 가장자리 크기 조절의 실제 마우스 경로(`mouseDown:`·`mouseDragged:`와 실제 포인터 위치, 테스트는 처리 함수에 좌표를 직접 넣는다), 캡션을 끌어 창 옮기기(창 서버가 처리)
     - 실제 포인터를 따라 오버레이 안내 문구가 다른 화면으로 옮겨 가는지, 실제 화면 얼리기(ScreenCaptureKit, 화면 기록 권한 필요)
     - 마지막 캡처 창을 닫은 뒤 키 입력이 쓰던 앱으로 돌아가는지, 전체 화면 앱 위에서 찍었을 때 캡처 창이 그 화면에 뜨는지
