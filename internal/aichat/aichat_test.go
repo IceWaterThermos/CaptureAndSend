@@ -193,8 +193,8 @@ func TestBuildPasteMessage(t *testing.T) {
 	prompt := "#1 - 1 : 버튼 잘림\r\n#1 - 2 : \r\n#3 : \r\n#4 (video 6.4s) : 깜빡임\r\n  두 번째 줄"
 
 	got := BuildPasteMessage(prompt, images, videos)
-	want := "[첨부 순서] 이미지 1 = #1 (표시 1~2), 이미지 2 = #3, 영상 1 = #4 (6.4초)\r\n" +
-		"※ '#N - K'는 캡처 #N 이미지에 그린 K번 표시\r\n" +
+	want := "[Attachment order] image 1 = #1 (marks 1-2), image 2 = #3, video 1 = #4 (6.4s)\r\n" +
+		"Note: '#N - K' is mark K drawn on capture #N.\r\n" +
 		"\r\n" +
 		"#1 - 1 : 버튼 잘림\r\n" +
 		"#4 (video 6.4s) : 깜빡임\r\n" +
@@ -205,8 +205,14 @@ func TestBuildPasteMessage(t *testing.T) {
 
 	// 메모가 다음 줄에 있는 템플릿 줄은 남긴다.
 	got = BuildPasteMessage("#3 : \r\n버튼이 안 눌림", []Attachment{{ID: 3, Kind: "image"}}, nil)
-	if !strings.HasSuffix(got, "#3 :\r\n버튼이 안 눌림") || strings.Contains(got, "※") {
+	if !strings.HasSuffix(got, "#3 :\r\n버튼이 안 눌림") || strings.Contains(got, "Note:") {
 		t.Fatalf("continuation note dropped or legend wrong: %q", got)
+	}
+
+	// 앱이 붙이는 글은 화면 문구처럼 영어다. 표시가 하나인 이미지도 확인한다.
+	got = BuildPasteMessage("", []Attachment{{ID: 2, Kind: "image", ShapeCount: 1}}, videos)
+	if want := "[Attachment order] image 1 = #2 (mark 1), video 1 = #4 (6.4s)\r\nNote: '#N - K' is mark K drawn on capture #N."; got != want {
+		t.Fatalf("message without notes:\ngot:  %q\nwant: %q", got, want)
 	}
 
 	// 글만 있으면 범례가 없고 빈 템플릿 줄은 지워진다.

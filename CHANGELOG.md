@@ -10,6 +10,11 @@ All notable changes to **CaptureAgent** will be documented in this file.
 
 ### Changed
 - Long arrows on large captures are drawn much faster, so dragging one stays smooth. The drawn pixels are unchanged.
+- AI Chat: the lines CaptureAgent adds to a sent message are now in English like the rest of the app, e.g. `[Attachment order] image 1 = #1 (marks 1-2), video 1 = #2 (6.4s)`.
+
+### Fixed
+- AI Chat: Antigravity's message box is now recognized when you pick it, so the dot turns green and the focus is checked before pasting. It used to stay amber (**spot only**). Pick the input box once more after updating.
+- AI Chat: an input box is still found when the app changes its placeholder text, as Codex does. Pasting used to stop with a focus error until you picked the box again.
 
 ## [1.1.1] - 2026-12-22
 

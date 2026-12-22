@@ -128,7 +128,7 @@ func BuildPasteMessage(prompt string, images, videos []Attachment) string {
 		out = append(out, legend)
 	}
 	if hasNumberedMarks(images) {
-		out = append(out, "※ '#N - K'는 캡처 #N 이미지에 그린 K번 표시")
+		out = append(out, "Note: '#N - K' is mark K drawn on capture #N.")
 	}
 	body := stripEmptyTemplateLines(prompt)
 	if body != "" {
@@ -148,17 +148,17 @@ func attachmentLegend(images, videos []Attachment) string {
 	for i, it := range images {
 		switch {
 		case it.ShapeCount == 1:
-			parts = append(parts, fmt.Sprintf("이미지 %d = #%d (표시 1)", i+1, it.ID))
+			parts = append(parts, fmt.Sprintf("image %d = #%d (mark 1)", i+1, it.ID))
 		case it.ShapeCount > 1:
-			parts = append(parts, fmt.Sprintf("이미지 %d = #%d (표시 1~%d)", i+1, it.ID, it.ShapeCount))
+			parts = append(parts, fmt.Sprintf("image %d = #%d (marks 1-%d)", i+1, it.ID, it.ShapeCount))
 		default:
-			parts = append(parts, fmt.Sprintf("이미지 %d = #%d", i+1, it.ID))
+			parts = append(parts, fmt.Sprintf("image %d = #%d", i+1, it.ID))
 		}
 	}
 	for i, it := range videos {
-		parts = append(parts, fmt.Sprintf("영상 %d = #%d (%.1f초)", i+1, it.ID, it.Duration.Seconds()))
+		parts = append(parts, fmt.Sprintf("video %d = #%d (%.1fs)", i+1, it.ID, it.Duration.Seconds()))
 	}
-	return "[첨부 순서] " + strings.Join(parts, ", ")
+	return "[Attachment order] " + strings.Join(parts, ", ")
 }
 
 func hasNumberedMarks(images []Attachment) bool {

@@ -299,9 +299,13 @@ func runPasteJob(job pasteJob) (checked bool, err error) {
 		log.Printf("[aichat] 클릭한 뒤 포커스가 터미널에 있어 붙여넣지 않는다")
 		return false, errInputIsTerminal
 	}
-	if verify && !waitInputFocused(uia, input, 600*time.Millisecond) {
-		log.Printf("[aichat] 클릭한 뒤 입력란에 포커스가 없어 붙여넣지 않는다(칸 추적 %v)", tracked)
-		return false, errInputNoFocus
+	var clicked uiaElementInfo
+	if verify {
+		var ok bool
+		if clicked, ok = waitInputFocused(uia, input, pt, 600*time.Millisecond); !ok {
+			log.Printf("[aichat] 클릭한 뒤 입력란에 포커스가 없어 붙여넣지 않는다(칸 추적 %v)", tracked)
+			return false, errInputNoFocus
+		}
 	}
 
 	saved := beginClipboardSession(job.clipOwner)
@@ -352,7 +356,7 @@ func runPasteJob(job pasteJob) (checked bool, err error) {
 	if !isForeground(job.hwnd) {
 		return verify, errFocusLost
 	}
-	if (verify && !waitInputFocused(uia, input, 0)) || focusedTerminal(uia) {
+	if (verify && !inputStillFocused(uia, input, clicked)) || focusedTerminal(uia) {
 		log.Printf("[aichat] Enter 직전에 입력란에 포커스가 없어 Enter를 누르지 않는다")
 		return verify, errInputFocusLost
 	}

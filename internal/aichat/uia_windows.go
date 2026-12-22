@@ -25,12 +25,13 @@ import (
 // 그래서 첫 조회는 빈 요소를 돌려줄 수 있고, 잠깐 뒤 다시 물으면 실제 요소가 나온다.
 
 const (
+	uiaControlTypeComboBox = 50003
 	uiaControlTypeEdit     = 50004
 	uiaControlTypeDocument = 50030
 
-	uiaControlTypePropertyID = 30003
-	uiaNamePropertyID        = 30005
-	uiaClassNamePropertyID   = 30012
+	uiaControlTypePropertyID     = 30003
+	uiaIsTextPatternPropertyID   = 30040
+	uiaValueIsReadOnlyPropertyID = 30046
 
 	treeScopeDescendants = 4
 
@@ -39,7 +40,7 @@ const (
 	clsctxInprocServer  = 0x1
 
 	vtI4   = 3
-	vtBstr = 8
+	vtBool = 11
 
 	// uiaWarmup은 접근성 트리가 준비될 때까지 다시 묻는 최대 시간이다.
 	uiaWarmup = 1200 * time.Millisecond
@@ -56,9 +57,9 @@ const (
 	uaGetFocusedElement      = 8
 	uaControlViewWalker      = 14
 	uaCreatePropertyCondtion = 23
-	uaCreateAndCondition     = 25
 
 	elFindAll                  = 6
+	elGetCurrentPropertyValue  = 10
 	elCurrentControlType       = 21
 	elCurrentName              = 23
 	elCurrentIsKeyboardFocusbl = 27
@@ -79,7 +80,6 @@ var (
 	procCoInitializeEx   = modOle32.NewProc("CoInitializeEx")
 	procCoUninitialize   = modOle32.NewProc("CoUninitialize")
 	procCoCreateInstance = modOle32.NewProc("CoCreateInstance")
-	procSysAllocString   = modOleAut32.NewProc("SysAllocString")
 	procSysFreeString    = modOleAut32.NewProc("SysFreeString")
 	procSysStringLen     = modOleAut32.NewProc("SysStringLen")
 
@@ -110,6 +110,7 @@ type uiaElementInfo struct {
 	Rect        win32.Rect
 	Focusable   bool
 	Offscreen   bool
+	Editable    bool // 콤보 상자에서만 읽는다. 글을 직접 쓸 수 있는 콤보 상자인지다
 }
 
 // uiaClient는 한 스레드에서 쓰는 IUIAutomation 객체다. 만든 스레드에서만 쓰고 그 스레드에서 Close한다.
@@ -118,6 +119,10 @@ type uiaClient struct {
 	uninit bool
 }
 
+// comCall은 COM 객체 obj의 idx번째 메서드를 부른다. uintptrescapes는 호출하는 쪽이 uintptr로 바꿔 넘긴 변수를
+// 힙에 두게 한다. 스택에 두면 호출 도중 스택이 옮겨졌을 때 COM이 옛 주소에 값을 쓴다.
+//
+//go:uintptrescapes
 func comCall(obj uintptr, idx int, args ...uintptr) uintptr {
 	vtbl := *(*uintptr)(cPtr(obj))
 	fn := *(*uintptr)(cPtr(vtbl + uintptr(idx)*unsafe.Sizeof(uintptr(0))))
@@ -192,7 +197,32 @@ func (c *uiaClient) info(el uintptr) uiaElementInfo {
 	}
 	comCall(el, elCurrentBoundingRectangle, uintptr(unsafe.Pointer(&in.Rect)))
 	in.ControlType, in.Focusable, in.Offscreen = ct, foc != 0, off != 0
+	if ct == uiaControlTypeComboBox {
+		in.Editable = c.takesText(el)
+	}
 	return in
+}
+
+// takesText는 콤보 상자에 글을 직접 쓸 수 있는지 알려 준다. Chromium은 고르기만 하는 목록의 값도 고칠 수 있다고
+// 답하므로, 글을 쓰는 칸에만 있는 글 패턴(TextPattern)도 함께 확인한다.
+func (c *uiaClient) takesText(el uintptr) bool {
+	readOnly, known := c.boolProperty(el, uiaValueIsReadOnlyPropertyID)
+	hasText, _ := c.boolProperty(el, uiaIsTextPatternPropertyID)
+	return comboTakesText(readOnly, known, hasText)
+}
+
+// comboTakesText는 takesText의 판정이다. known은 값이 읽기 전용인지를 읽었는지다.
+func comboTakesText(readOnly, known, hasText bool) bool {
+	return known && !readOnly && hasText
+}
+
+// boolProperty는 요소의 참·거짓 속성 id를 읽는다. 읽지 못하면 ok가 거짓이다.
+func (c *uiaClient) boolProperty(el uintptr, id int) (value, ok bool) {
+	var v comVariant
+	if comCall(el, elGetCurrentPropertyValue, uintptr(id), uintptr(unsafe.Pointer(&v))) != 0 || v.vt != vtBool {
+		return false, false
+	}
+	return uint16(v.v1) != 0, true
 }
 
 // elementFromPoint는 화면 좌표 pt의 요소를 돌려준다. POINT는 8바이트라 값 하나로 넘긴다.
@@ -238,38 +268,22 @@ func (c *uiaClient) inputAtPoint(pt point) (uiaElementInfo, bool) {
 	}
 }
 
-// findInputs는 창 hwnd 안에서 종류가 p와 같은 요소를 돌려준다. exact가 참이면 클래스(클래스가 없으면
-// 이름)까지 같은 요소만 찾는다. 거짓이면 종류만으로 찾고, 같은 칸인지는 호출한 쪽이 matchesInput으로
-// 가린다. 클래스에 포커스 상태가 붙는 앱(ProseMirror-focused 등)에서도 찾게 하기 위해서다.
-func (c *uiaClient) findInputs(hwnd uintptr, p InputPoint, exact bool) []uiaElementInfo {
+// maxInputCandidates는 findInputs가 읽는 요소 수의 상한이다. 글 상자가 아주 많은 화면에서 조회가 끝없이 길어지는
+// 것을 막는다.
+const maxInputCandidates = 256
+
+// findInputs는 창 hwnd 안에서 종류가 controlType인 요소를 돌려준다. 어느 것이 저장된 입력란인지는 chooseInput이
+// 가린다. 클래스로 미리 거르지 않는다. 포커스를 받아 클래스에 토큰이 붙은 칸(ProseMirror-focused 등)이 빠지기
+// 때문이다.
+func (c *uiaClient) findInputs(hwnd uintptr, controlType int32) []uiaElementInfo {
 	var root uintptr
 	if comCall(c.ua, uaElementFromHandle, hwnd, uintptr(unsafe.Pointer(&root))) != 0 || root == 0 {
 		return nil
 	}
 	defer comRelease(root)
-	cond := c.propertyCondition(uiaControlTypePropertyID, comVariant{vt: vtI4, v1: uintptr(uint32(p.ControlType))})
+	cond := c.propertyCondition(uiaControlTypePropertyID, comVariant{vt: vtI4, v1: uintptr(uint32(controlType))})
 	if cond == 0 {
 		return nil
-	}
-	if exact {
-		key, keyValue := uiaClassNamePropertyID, p.ClassName
-		if keyValue == "" {
-			key, keyValue = uiaNamePropertyID, p.Name
-		}
-		ptr, _ := syscall.UTF16PtrFromString(keyValue)
-		bstr, _, _ := procSysAllocString.Call(uintptr(unsafe.Pointer(ptr)))
-		defer procSysFreeString.Call(bstr)
-		cond2 := c.propertyCondition(key, comVariant{vt: vtBstr, v1: bstr})
-		var and uintptr
-		if cond2 != 0 {
-			comCall(c.ua, uaCreateAndCondition, cond, cond2, uintptr(unsafe.Pointer(&and)))
-		}
-		comRelease(cond)
-		comRelease(cond2)
-		cond = and
-		if cond == 0 {
-			return nil
-		}
 	}
 	defer comRelease(cond)
 	var arr uintptr
@@ -280,7 +294,7 @@ func (c *uiaClient) findInputs(hwnd uintptr, p InputPoint, exact bool) []uiaElem
 	var n int32
 	comCall(arr, arrLength, uintptr(unsafe.Pointer(&n)))
 	out := make([]uiaElementInfo, 0, n)
-	for i := int32(0); i < n && i < 64; i++ {
+	for i := int32(0); i < n && i < maxInputCandidates; i++ {
 		var el uintptr
 		if comCall(arr, arrGetElement, uintptr(i), uintptr(unsafe.Pointer(&el))) == 0 && el != 0 {
 			out = append(out, c.info(el))
@@ -302,10 +316,19 @@ func (c *uiaClient) propertyCondition(id int, v comVariant) uintptr {
 
 // ---- 판단 규칙(창 없이 테스트한다) ----
 
-// isInputCandidate는 요소가 글을 받는 입력란인지 알려 준다.
+// isInputCandidate는 요소가 글을 받는 입력란인지 알려 준다. 입력하는 동안 목록을 띄우는 입력란은 콤보 상자로
+// 나온다(Antigravity의 "Message input"). 고르기만 하는 콤보 상자는 글을 받지 않으므로 뺀다.
 func isInputCandidate(in uiaElementInfo) bool {
-	return in.Focusable && (in.ControlType == uiaControlTypeEdit || in.ControlType == uiaControlTypeDocument) &&
-		in.Rect.Width() > 0 && in.Rect.Height() > 0
+	if !in.Focusable || in.Rect.Width() <= 0 || in.Rect.Height() <= 0 {
+		return false
+	}
+	switch in.ControlType {
+	case uiaControlTypeEdit, uiaControlTypeDocument:
+		return true
+	case uiaControlTypeComboBox:
+		return in.Editable
+	}
+	return false
 }
 
 // inputIdentity는 입력란 후보에서 다시 찾을 때 쓸 정체를 만든다. 이름도 클래스도 없으면 다른
@@ -317,10 +340,25 @@ func inputIdentity(in uiaElementInfo) (InputPoint, bool) {
 	return InputPoint{ControlType: in.ControlType, Name: in.Name, ClassName: in.ClassName}, true
 }
 
-// matchesInput은 요소가 저장된 입력란과 같은 칸인지 알려 준다. 클래스는 포커스 상태를 나타내는 토큰을
-// 빼고 비교한다(sameClass).
+// matchesInput은 요소가 저장된 입력란과 같은 종류의 칸인지 알려 준다. 클래스는 포커스 상태를 나타내는 토큰을
+// 빼고 비교한다(sameClass). 이름은 클래스가 없을 때만 비교한다. 안내 글을 이름으로 내주는 앱에서는 화면 상태에
+// 따라 이름이 바뀌기 때문이다(Codex의 "무엇이든 요청하세요"와 "Codex와 함께 작업하세요").
 func matchesInput(in uiaElementInfo, p InputPoint) bool {
-	return p.HasElement() && in.ControlType == p.ControlType && in.Name == p.Name && sameClass(in.ClassName, p.ClassName)
+	if !p.HasElement() || in.ControlType != p.ControlType || !sameClass(in.ClassName, p.ClassName) {
+		return false
+	}
+	return in.Name == p.Name || len(classTokens(p.ClassName)) > 0
+}
+
+// classTokens는 클래스에서 "focus"가 들어간 토큰을 뺀 집합이다.
+func classTokens(s string) map[string]bool {
+	set := map[string]bool{}
+	for _, t := range strings.Fields(s) {
+		if !strings.Contains(strings.ToLower(t), "focus") {
+			set[t] = true
+		}
+	}
+	return set
 }
 
 // sameClass는 두 클래스 문자열이 같은 칸을 가리키는지 알려 준다. 웹 기반 앱의 클래스는 HTML class
@@ -330,16 +368,7 @@ func sameClass(a, b string) bool {
 	if a == b {
 		return true
 	}
-	stable := func(s string) map[string]bool {
-		set := map[string]bool{}
-		for _, t := range strings.Fields(s) {
-			if !strings.Contains(strings.ToLower(t), "focus") {
-				set[t] = true
-			}
-		}
-		return set
-	}
-	sa, sb := stable(a), stable(b)
+	sa, sb := classTokens(a), classTokens(b)
 	if len(sa) != len(sb) {
 		return false
 	}
@@ -389,10 +418,12 @@ func clickPointInRect(rect win32.Rect, relX, relY float64) point {
 	return point{x: clampI(x, rect.Left+2, rect.Right-3), y: clampI(y, rect.Top+2, rect.Bottom-3)}
 }
 
-// chooseInput은 저장된 입력란과 같은 칸 중에서 화면에 보이고 창 안에 있는 칸을 고른다. 여럿이면
-// 저장된 위치(hint)에 가장 가까운 칸이다. 없으면 -1이다.
+// chooseInput은 저장된 입력란과 같은 칸 중에서 화면에 보이고 창 안에 있는 칸을 고른다. 이름까지 같은 칸이
+// 먼저이고, 여럿이면 저장된 위치(hint)에 가장 가까운 칸이다. 이름이 같은 칸이 없으면 hint가 놓인 칸을, 그것도
+// 없으면 하나뿐인 칸을 고른다. 어느 칸인지 정할 수 없으면 -1이다.
 func chooseInput(cands []uiaElementInfo, p InputPoint, window win32.Rect, hint point) int {
 	best, bestD := -1, math.MaxFloat64
+	renamed, renamedAtHint, renamedCount := -1, -1, 0
 	for i, in := range cands {
 		if !matchesInput(in, p) || in.Offscreen || in.Rect.Width() <= 0 || in.Rect.Height() <= 0 {
 			continue
@@ -401,12 +432,38 @@ func chooseInput(cands []uiaElementInfo, p InputPoint, window win32.Rect, hint p
 		if c.x <= window.Left || c.x >= window.Right-1 || c.y <= window.Top || c.y >= window.Bottom-1 {
 			continue
 		}
+		if in.Name != p.Name {
+			renamed = i
+			renamedCount++
+			if rectHas(in.Rect, hint) {
+				renamedAtHint = i
+			}
+			continue
+		}
 		dx, dy := float64(c.x-hint.x), float64(c.y-hint.y)
 		if d := dx*dx + dy*dy; d < bestD {
 			best, bestD = i, d
 		}
 	}
-	return best
+	switch {
+	case best >= 0:
+		return best
+	case renamedAtHint >= 0:
+		return renamedAtHint
+	case renamedCount == 1:
+		return renamed
+	}
+	return -1
+}
+
+// isClickedInput은 포커스를 받은 요소가 pt를 눌러 고른 저장된 입력란인지 알려 준다. 종류와 클래스가 같은 다른 칸을
+// 거르도록, 이름이 저장된 이름과 다르면 누른 지점이 그 칸 안에 있어야 한다.
+func isClickedInput(in uiaElementInfo, p InputPoint, pt point) bool {
+	return matchesInput(in, p) && (in.Name == p.Name || rectHas(in.Rect, pt))
+}
+
+func rectHas(r win32.Rect, pt point) bool {
+	return pt.x >= r.Left && pt.x < r.Right && pt.y >= r.Top && pt.y < r.Bottom
 }
 
 // ---- 지정할 때와 보낼 때 ----
@@ -460,16 +517,11 @@ func locateInputBox(c *uiaClient, hwnd uintptr, p InputPoint, window win32.Rect,
 	}
 	deadline := time.Now().Add(uiaWarmup)
 	for {
-		// 빠른 길: 저장된 위치에 그 칸이 그대로 있다.
-		if in, ok := c.inputAtPoint(fallback); ok && matchesInput(in, p) {
+		// 빠른 길: 저장된 위치에 그 칸이 그대로 있다. 이름이 바뀌었으면 창 안의 다른 칸과 견주어 고른다.
+		if in, ok := c.inputAtPoint(fallback); ok && in.Name == p.Name && matchesInput(in, p) {
 			return clickPointInRect(in.Rect, p.RelX, p.RelY), true
 		}
-		cands := c.findInputs(hwnd, p, true)
-		if i := chooseInput(cands, p, window, fallback); i >= 0 {
-			return clickPointInRect(cands[i].Rect, p.RelX, p.RelY), true
-		}
-		// 클래스에 상태 토큰이 붙어 정확히 같은 클래스로는 못 찾는 경우다.
-		cands = c.findInputs(hwnd, p, false)
+		cands := c.findInputs(hwnd, p.ControlType)
 		if i := chooseInput(cands, p, window, fallback); i >= 0 {
 			return clickPointInRect(cands[i].Rect, p.RelX, p.RelY), true
 		}
@@ -480,18 +532,35 @@ func locateInputBox(c *uiaClient, hwnd uintptr, p InputPoint, window win32.Rect,
 	}
 }
 
-// waitInputFocused는 키보드 포커스가 저장된 입력란에 갈 때까지 최대 wait 동안 기다린다.
-func waitInputFocused(c *uiaClient, p InputPoint, wait time.Duration) bool {
+// waitInputFocused는 키보드 포커스가 pt를 눌러 고른 입력란에 갈 때까지 최대 wait 동안 기다리고, 포커스를 받은
+// 칸의 정보를 돌려준다.
+func waitInputFocused(c *uiaClient, p InputPoint, pt point, wait time.Duration) (uiaElementInfo, bool) {
 	deadline := time.Now().Add(wait)
 	for {
-		if in, ok := c.focusedInfo(); ok && matchesInput(in, p) {
-			return true
+		if in, ok := c.focusedInfo(); ok && isClickedInput(in, p, pt) {
+			return in, true
 		}
 		if time.Now().After(deadline) {
-			return false
+			return uiaElementInfo{}, false
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// inputStillFocused는 붙여넣은 뒤에도 포커스가 붙여넣기를 시작한 칸 before에 있는지 알려 준다.
+func inputStillFocused(c *uiaClient, p InputPoint, before uiaElementInfo) bool {
+	in, ok := c.focusedInfo()
+	return ok && isSameInput(in, p, before)
+}
+
+// isSameInput은 in이 붙여넣기를 시작한 칸 before와 같은 칸인지 알려 준다. 붙여넣으면 칸이 커지고 안내 글(이름)도
+// 바뀔 수 있으므로, 이름이 다르면 before가 있던 자리와 겹치는지 본다.
+func isSameInput(in uiaElementInfo, p InputPoint, before uiaElementInfo) bool {
+	if !matchesInput(in, p) {
+		return false
+	}
+	a, b := in.Rect, before.Rect
+	return in.Name == before.Name || (a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom)
 }
 
 // spotReadWait는 위치만 저장된 입력란의 칸 정보를 보낼 때 다시 묻는 최대 시간이다. 칸을 주지 않는
