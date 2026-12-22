@@ -3,11 +3,8 @@
 package main
 
 import (
-	"errors"
 	"os"
-	"strings"
 	"testing"
-	"time"
 	"unicode/utf16"
 
 	"github.com/IceWaterThermos/CaptureAndSend/internal/capstore"
@@ -33,29 +30,6 @@ func TestCaptureExclusionHoldsAreCounted(t *testing.T) {
 	c.releaseCaptureExclusion()
 	if c.captureHolds != 0 {
 		t.Fatalf("captureHolds = %d after an unmatched release", c.captureHolds)
-	}
-}
-
-// 설정 파일이 잘못되면 알림이 무엇이 잘못됐는지, 자동 삭제가 꺼졌는지, 어디에 저장하는지 알려 준다.
-func TestSettingsErrorMessage(t *testing.T) {
-	err := errors.New("storage_config.json: retention_days must be a whole number from 0 to 3650")
-	msg := settingsErrorMessage(err, capstore.Settings{Base: `C:\Pics\CaptureAgent`})
-	want := "storage_config.json: retention_days must be a whole number from 0 to 3650\n" +
-		"Automatic deletion is off until this is fixed.\n" +
-		`Saving to C:\Pics\CaptureAgent`
-	if msg != want {
-		t.Fatalf("message = %q", msg)
-	}
-	msg = settingsErrorMessage(errors.New("couldn't create storage_config.json: denied"), capstore.Settings{Base: `C:\P`, Retention: time.Hour})
-	if strings.Contains(msg, "deletion is off") || !strings.HasPrefix(msg, "Couldn't create") {
-		t.Fatalf("cleanup is still on, so the message must not say it is off (and starts with a capital): %q", msg)
-	}
-}
-
-// 설정 파일을 연 뒤의 알림 본문도 255자 안에 들어가야 한다.
-func TestSettingsOpenedMessageFitsNotification(t *testing.T) {
-	if n := len(utf16.Encode([]rune(settingsOpenedMessage))); n > 255 {
-		t.Fatalf("notification body is %d UTF-16 units, over 255", n)
 	}
 }
 

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// ConfigFileName은 캡처 폴더 설정 파일의 이름이다. %LOCALAPPDATA%\CaptureAgent 아래에 둔다.
+	// ConfigFileName은 캡처 폴더 설정 파일의 이름이다. 플랫폼별 데이터 폴더(configBaseDir)의 CaptureAgent 아래에 둔다.
 	ConfigFileName = "storage_config.json"
 	// DefaultRetentionDays는 설정 파일에 retention_days가 없을 때 쓰는 보관 일수다.
 	DefaultRetentionDays = 7
@@ -33,15 +33,16 @@ type Settings struct {
 
 // configFile은 설정 파일의 형식이다. 항목이 없으면 nil이라 기본값을 쓴다.
 type configFile struct {
-	// Folder는 보관 폴더의 절대 경로다. %USERPROFILE% 같은 환경 변수를 쓸 수 있다. 비면 기본 폴더다.
+	// Folder는 보관 폴더의 절대 경로다. 환경 변수를 쓸 수 있다(Windows는 %USERPROFILE%, 맥은 $HOME). 비면 기본 폴더다.
 	Folder *string `json:"folder"`
 	// RetentionDays는 보관 일수다. 0이면 자동으로 지우지 않는다.
 	RetentionDays *int `json:"retention_days"`
 }
 
-// ConfigPath는 설정 파일의 경로(%LOCALAPPDATA%\CaptureAgent\storage_config.json)를 돌려준다.
+// ConfigPath는 설정 파일의 경로를 돌려준다. Windows는 %LOCALAPPDATA%\CaptureAgent\storage_config.json,
+// 맥은 ~/Library/Application Support/CaptureAgent/storage_config.json이다.
 func ConfigPath() string {
-	base, err := os.UserCacheDir()
+	base, err := configBaseDir()
 	if err != nil || base == "" {
 		base = os.TempDir()
 	}
@@ -122,7 +123,7 @@ func describeDecodeError(raw []byte, err error) error {
 	case errors.As(err, &typeErr) && typeErr.Field == "retention_days":
 		return fmt.Errorf("%s: retention_days must be a whole number from 0 to %d", ConfigFileName, MaxRetentionDays)
 	case errors.As(err, &typeErr) && typeErr.Field == "folder":
-		return fmt.Errorf("%s: folder must be text, such as \"D:\\\\Captures\"", ConfigFileName)
+		return fmt.Errorf("%s: folder must be text, such as \"%s\"", ConfigFileName, folderExampleJSON)
 	case errors.As(err, &typeErr):
 		return fmt.Errorf("%s: the file must hold one object with \"folder\" and \"retention_days\"", ConfigFileName)
 	case errors.Is(err, io.EOF):
@@ -142,78 +143,28 @@ func lineAt(raw []byte, offset int64) int {
 	return bytes.Count(raw[:offset], []byte("\n")) + 1
 }
 
-// statTimeout은 folder가 파일을 가리키는지 확인할 때 기다리는 최대 시간이다. 꺼진 네트워크 공유는 Stat이
+// statTimeout은 folder의 실제 파일 시스템을 한 번 확인할 때 기다리는 최대 시간이다. 꺼진 네트워크 공유는 응답이
 // 오래 걸려, 앱을 시작하는 UI 스레드가 멈추지 않게 이 시간이 지나면 확인을 건너뛴다.
 var statTimeout = time.Second
 
-// checkFolder는 folder 값의 환경 변수를 풀고, 쓸 수 있는 절대 경로인지 확인한다. 폴더가 아직 없어도 된다.
-// 처음 저장할 때 만든다. 드라이브나 공유의 최상위는 받지 않는다. 정리가 그 아래에서 리프레쉬 형식의
-// 폴더를 찾아 지우므로 다른 데이터와 섞이기 쉽기 때문이다.
-func checkFolder(value string) (string, error) {
-	expanded, err := expandEnv(strings.TrimSpace(value))
-	if err != nil {
-		return "", err
-	}
-	if !filepath.IsAbs(expanded) {
-		return "", errors.New(`folder must be a full path such as "D:\\Captures"`)
-	}
-	dir := filepath.Clean(expanded)
-	vol := filepath.VolumeName(dir)
-	if strings.ContainsAny(dir[len(vol):], `<>"|?*:`) || strings.IndexFunc(dir, func(r rune) bool { return r < 0x20 }) >= 0 {
-		return "", errors.New(`folder has invalid characters (in JSON, write \ as \\ or use /)`)
-	}
-	if filepath.Dir(dir) == dir {
-		return "", errors.New("folder can't be the top of a drive or network share; use a folder inside it")
-	}
-	if isFile(dir) {
-		return "", errors.New("folder points to a file, not a folder")
-	}
-	return dir, nil
-}
-
-// isFile은 path가 파일이면 true다. statTimeout 안에 알 수 없으면 false로 보고, 저장할 때의 오류 알림에 맡긴다.
-func isFile(path string) bool {
-	done := make(chan bool, 1)
-	go func() {
-		st, err := os.Stat(path)
-		done <- err == nil && !st.IsDir()
-	}()
+// withinStatTimeout은 check의 결과를 statTimeout까지 기다리고, 그 안에 끝나지 않으면 fallback을 돌려준다.
+func withinStatTimeout[T any](fallback T, check func() T) T {
+	done := make(chan T, 1)
+	go func() { done <- check() }()
 	select {
 	case v := <-done:
 		return v
 	case <-time.After(statTimeout):
-		return false
+		return fallback
 	}
 }
 
-// expandEnv는 Windows 방식의 %이름% 환경 변수를 값으로 바꾼다. %%는 % 하나다. 없는 변수는 오류다.
-func expandEnv(s string) (string, error) {
-	var b strings.Builder
-	for {
-		i := strings.IndexByte(s, '%')
-		if i < 0 {
-			b.WriteString(s)
-			return b.String(), nil
-		}
-		b.WriteString(s[:i])
-		rest := s[i+1:]
-		j := strings.IndexByte(rest, '%')
-		if j < 0 {
-			b.WriteString(s[i:]) // 닫는 %가 없으면 글자 그대로 둔다
-			return b.String(), nil
-		}
-		name := rest[:j]
-		if name == "" {
-			b.WriteByte('%')
-		} else {
-			val, ok := os.LookupEnv(name)
-			if !ok || val == "" {
-				return "", fmt.Errorf("folder uses an unknown environment variable %%%s%%", name)
-			}
-			b.WriteString(val)
-		}
-		s = rest[j+1:]
-	}
+// isFile은 path가 파일이면 true다. statTimeout 안에 알 수 없으면 false로 보고, 저장할 때의 오류 알림에 맡긴다.
+func isFile(path string) bool {
+	return withinStatTimeout(false, func() bool {
+		st, err := os.Stat(path)
+		return err == nil && !st.IsDir()
+	})
 }
 
 // writeDefaultConfig는 기본값을 담은 설정 파일을 만든다. 이미 있는 파일은 덮어쓰지 않는다.

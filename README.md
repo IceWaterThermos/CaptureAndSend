@@ -11,6 +11,7 @@
       <img src="https://img.shields.io/github/v/release/IceWaterThermos/CaptureAndSend?include_prereleases&style=flat&color=38BDF8" alt="Latest Release" />
     </a>
     <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?logo=windows&logoColor=white" alt="Windows 10/11" />
+    <img src="https://img.shields.io/badge/macOS-14%2B%20(preview)-111827?logo=apple&logoColor=white" alt="macOS 14+ (preview)" />
     <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
     <img src="https://img.shields.io/badge/dependencies-zero-22C55E" alt="Zero Dependencies" />
     <a href="LICENSE">
@@ -29,7 +30,8 @@
     <a href="#features">Features</a> •
     <a href="#controls">Controls</a> •
     <a href="#architecture">Architecture</a> •
-    <a href="#building-from-source">Build</a>
+    <a href="#building-from-source">Build</a> •
+    <a href="#macos-preview">macOS</a>
   </p>
 </div>
 
@@ -199,7 +201,7 @@ flowchart LR
 ```
 
 ### Engineering Highlights
-- **Zero External Dependencies**: 100% Go standard library + direct Win32 DLL bindings — fast builds, auditable code, no Electron, no WebView2, no CGO.
+- **Zero External Dependencies**: 100% Go standard library + direct Win32 DLL bindings — fast builds, auditable code, no Electron, no WebView2, no CGO. The macOS preview uses cgo with Apple's system frameworks only.
 - **Zero-Flicker Double Buffering**: Both the fullscreen selection overlay and every floating capture window composite into 32-bit top-down DIB backbuffers before blitting to the screen DC.
 - **Crisp Vector UI at Any DPI**: Caption bar pushpin and close icons are supersampled (4×4 AA) directly into the DIB buffer, paired with ClearType `Segoe UI` labels and native Windows 11 DWM rounded corners & drop shadow.
 - **Clean Resource Lifecycle**: Every GDI `HDC`, `HBITMAP`, `HFONT`, `HPEN`, `HBRUSH`, and `HICON` is deterministically destroyed on window close.
@@ -236,15 +238,61 @@ Diagnostic logs are stored at `%LOCALAPPDATA%\CaptureAgent\captureagent.log`.
 
 ---
 
+## macOS (Preview)
+
+Stage 1 of the macOS version runs as a menu bar app on **macOS 14 Sonoma or later**. It has no Dock icon; everything starts from the menu bar icon or the hotkey.
+
+- **`⌘⇧A`** (Command + Shift + A) or **Capture Region** in the menu bar menu freezes the screen. Drag a region on one display; `Esc` or a right-click cancels.
+- Each capture opens in its own floating window. Drag the caption bar to move it, drag an edge or corner to resize it (the aspect ratio is kept), and double-click the caption bar to go back to the starting size. The pin button keeps it on top, `⌘C` copies it, `⌘W` closes it, and the reset (`↻1`) button — **Reset Numbering** in the menu — closes every capture and starts a new folder.
+- Captures are saved like on Windows, as `~/Pictures/CaptureAgent/<YYYYMMDD_HHMMSS>/01.png`, `02.png`, … The settings file is `~/Library/Application Support/CaptureAgent/storage_config.json` with the same keys; `folder` also accepts `~/…` and `$NAME` (an app opened from Finder only gets variables such as `HOME` and `USER`, not the ones set in your shell profile). The top of a disk (such as `/Volumes/Backup`) and, on the startup disk, the folders right under it (such as `/Users`) can't be used; a folder inside another disk (such as `/Volumes/Backup/Captures`) is fine. When an old refresh folder is deleted, the `.DS_Store` and `._01.png`-style files that Finder leaves next to the captures go with it.
+- While CaptureAgent runs, `⌘⇧A` is taken from other apps that use the same shortcut (such as **Go → Applications** in Finder).
+- Not in this stage yet: video recording, AI Chat, drawing tools, and launch at login.
+
+### Building the App
+
+Requires **Go 1.26+** and Xcode 15 or later, or the Xcode command line tools 15 or later (`xcode-select --install`), on a Mac.
+
+```bash
+# Build dist/CaptureAgent.app (ad-hoc signed)
+bash build/macos/build.sh
+
+# Or sign it with your own signing identity
+bash build/macos/build.sh --sign "Apple Development: Your Name (TEAMID)"
+
+open dist/CaptureAgent.app
+```
+
+### Screen Recording Permission
+
+The first capture asks for permission to record the screen. Turn on **CaptureAgent** in **System Settings → Privacy & Security → Screen & System Audio Recording** (**Screen Recording** on macOS 14), then quit CaptureAgent from the menu bar icon and open it again.
+
+An ad-hoc signed build gets a new signature every time it is rebuilt, so macOS may ask for the permission again after a rebuild. Signing every build with the same identity keeps it.
+
+CaptureAgent reports problems, such as a missing permission or a capture that couldn't be saved, as notifications. macOS asks whether to allow them the first time there is one. If you turn them off, the messages only go to the log below.
+
+Diagnostic logs are stored at `~/Library/Logs/CaptureAgent/captureagent.log`.
+
+---
+
 ## Project Structure
 
 ```text
 CaptureAndSend/
-├── main.go                          # App lifecycle, single-instance lock, controller wiring
+├── main.go                          # Windows app lifecycle, single-instance lock, controller wiring
+├── main_darwin.go                   # macOS app lifecycle and wiring (menu bar app, capture, capture windows)
+├── main_darwin_test.go              # macOS quit-on-signal and single-instance tests
+├── main_gui_darwin_test.go          # macOS GUI tests for the whole app flow (build tag guitest)
+├── messages.go                      # Tooltip and settings-error notification text shared by both platforms
+├── messages_test.go                 # Tests for the shared text
+├── logging.go                       # Log file setup shared by both platforms
 ├── rsrc_windows_amd64.syso          # Executable icon resource (generated by go generate)
 ├── assets/
 │   ├── banner.svg                   # Repository hero banner
 │   └── CaptureAgent.ico             # Executable icon, 16–256 px (generated by go generate)
+├── build/macos/
+│   ├── build.sh                     # Builds, icons and signs dist/CaptureAgent.app on a Mac
+│   ├── guitest.sh                   # Runs the macOS GUI tests (build tag guitest) in the logged-in session
+│   └── Info.plist                   # macOS app bundle metadata (menu bar only, macOS 14+)
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml                   # Automated Windows vet, test, and build workflow
@@ -274,8 +322,39 @@ CaptureAndSend/
     ├── capstore/
     │   ├── store.go                 # Refresh folders, delayed image saves, clip import, cleanup
     │   ├── config.go                # Folder and retention settings (storage_config.json)
+    │   ├── config_windows.go        # Windows folder rules (%NAME%, drive letters) and settings location
+    │   ├── config_darwin.go         # macOS folder rules (~/, $NAME) and settings location
+    │   ├── store_windows.go         # Retrying a save while another program holds the file
+    │   ├── store_darwin.go          # Removing Finder's .DS_Store and ._ files with old refresh folders
     │   ├── folder_windows.go        # Pictures folder lookup, opening the folder in File Explorer, opening the settings file
+    │   ├── folder_darwin.go         # ~/Pictures/CaptureAgent, opening the folder in Finder, opening the settings file
     │   └── *_test.go                # Folder, save-order, cleanup and settings tests
+    ├── macapp/
+    │   ├── app_darwin.go / .m       # macOS menu bar icon, ⌘⇧A hotkey (Carbon), main-thread calls, notifications, quit
+    │   ├── menu_darwin.go           # Menu bar menu items and status line
+    │   ├── guitest_hook_darwin.go   # GUI-test-only access to the status item, menu and hotkey handler
+    │   ├── menu_darwin_test.go      # Menu item and status line tests
+    │   └── app_gui_darwin_test.go   # GUI tests for the menu bar icon, menu, hotkey and quit (build tag guitest)
+    ├── maccapture/
+    │   ├── capture_darwin.go        # Freeze-and-select session, permission check, callbacks
+    │   ├── shot_darwin.go           # Captured image (Shot): pixels, scale and screen position
+    │   ├── overlay_darwin.m         # ScreenCaptureKit screen freeze, dimmed selection overlay per display
+    │   ├── geometry_darwin.go       # Selection clamping, point/pixel conversion, size badge
+    │   ├── cursor_darwin.go         # Neon-green crosshair cursor (1x and 2x)
+    │   ├── guitest_hook_darwin.go   # GUI-test-only start that uses test images instead of the frozen screen
+    │   ├── maccapture_darwin_test.go # Selection, conversion and badge placement tests
+    │   └── overlay_gui_darwin_test.go # GUI tests for the overlay: drag, cancel, clamping (build tag guitest)
+    ├── macguitest/
+    │   └── guitest_darwin.go / .m   # Shared helpers for the macOS GUI tests: run loop, events, snapshots
+    ├── macviewer/
+    │   ├── manager_darwin.go        # Numbering, opening and closing capture windows, PNG export
+    │   ├── window_darwin.go / .m    # Floating capture window, caption buttons, move/resize, copy, tooltips
+    │   ├── geometry_darwin.go       # Starting size and place, aspect-ratio resize (same rules as Windows)
+    │   ├── layout_darwin.go         # Caption title and tooltip text
+    │   ├── render_darwin.go         # Caption bar drawing and pushpin icon
+    │   ├── guitest_hook_darwin.go   # GUI-test-only calls into the window handlers after a window closed
+    │   ├── *_darwin_test.go         # Size, layout, drawing and numbering tests
+    │   └── viewer_gui_darwin_test.go # GUI tests for capture windows: buttons, keys, resize, copy (build tag guitest)
     ├── aichat/
     │   ├── window_windows.go        # AI Chat composer window, target menu, send flow
     │   ├── target_windows.go        # Finding Antigravity / Claude / Codex windows, input-box picking
@@ -289,6 +368,7 @@ CaptureAndSend/
     ├── appicon/
     │   ├── appicon.go               # Executable icon drawing, .ico and .syso (COFF resource) writers
     │   ├── genicon/main.go          # go generate command that writes the icon files
+    │   ├── geniconset/main.go       # Writes the macOS .iconset PNGs used by build/macos/build.sh
     │   └── appicon_test.go          # Icon drawing, file format and up-to-date tests
     ├── tray/
     │   ├── tray_windows.go          # Hidden Win32 message loop, tray icon & popup menu

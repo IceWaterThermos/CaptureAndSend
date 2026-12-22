@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -413,8 +412,8 @@ func (s *Store) FolderToOpen() (string, error) {
 }
 
 // Cleanup은 마지막으로 쓰거나 리프레쉬가 끝난 지 maxAge가 지난 리프레쉬 폴더를 지우고, 지운 폴더 수를
-// 돌려준다. 지금 리프레쉬 폴더와 아직 쓸 이미지가 남은 폴더는 건너뛴다. 이 앱이 쓴 파일만 지우므로,
-// 사용자가 넣은 파일이 있는 폴더는 그 파일과 함께 남는다. maxAge가 0 이하이면 끝난 리프레쉬의 폴더
+// 돌려준다. 지금 리프레쉬 폴더와 아직 쓸 이미지가 남은 폴더는 건너뛴다. 이 앱이 쓴 파일(맥에서는 Finder가 남긴
+// 정보 파일도)만 지우므로, 사용자가 넣은 파일이 있는 폴더는 그 파일과 함께 남는다. maxAge가 0 이하이면 끝난 리프레쉬의 폴더
 // 시각만 갱신하고 아무것도 지우지 않는다.
 func (s *Store) Cleanup(maxAge time.Duration) int {
 	s.writeMu.Lock()
@@ -492,7 +491,8 @@ func newestModTime(dir string) (time.Time, bool) {
 	return newest, true
 }
 
-// removeSessionDir는 리프레쉬 폴더에서 이 앱이 쓴 파일을 지우고, 폴더가 비면 폴더도 지운다.
+// removeSessionDir는 리프레쉬 폴더에서 이 앱이 쓴 파일과 시스템 정보 파일(isFolderMetadata)을 지우고, 폴더가 비면
+// 폴더도 지운다.
 // 폴더까지 지웠으면 true를 돌려준다.
 func removeSessionDir(dir string) bool {
 	entries, err := os.ReadDir(dir)
@@ -500,7 +500,7 @@ func removeSessionDir(dir string) bool {
 		return false
 	}
 	for _, e := range entries {
-		if e.IsDir() || !itemFileRe.MatchString(e.Name()) {
+		if e.IsDir() || !(itemFileRe.MatchString(e.Name()) || isFolderMetadata(e.Name())) {
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
@@ -513,18 +513,6 @@ func removeSessionDir(dir string) bool {
 		return false
 	}
 	return true
-}
-
-// Windows 오류 번호. 다른 프로그램이 파일을 잡고 있을 때 이름 바꾸기와 덮어쓰기가 이 오류로 실패한다.
-const (
-	errAccessDenied     = syscall.Errno(5)
-	errSharingViolation = syscall.Errno(32)
-	errLockViolation    = syscall.Errno(33)
-)
-
-// isTransient는 err가 다른 프로그램이 파일을 잠깐 잡고 있어서 난 오류인지 알려 준다.
-func isTransient(err error) bool {
-	return errors.Is(err, errAccessDenied) || errors.Is(err, errSharingViolation) || errors.Is(err, errLockViolation)
 }
 
 // renameWithRetry는 공유 위반으로 실패한 이름 바꾸기를 renameBackoff 간격으로 다시 시도한다.

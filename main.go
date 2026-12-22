@@ -7,12 +7,9 @@ package main
 
 import (
 	"flag"
-	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -341,27 +338,6 @@ func (c *appController) openSettingsFile() {
 // settingsOpenedMessage는 설정 파일을 연 뒤 보여 줄 알림 본문이다. 설정은 시작할 때만 읽는다.
 const settingsOpenedMessage = "Save the file, then restart CaptureAgent (Quit in the tray menu, then start it again) to apply the changes."
 
-// settingsErrorMessage는 캡처 폴더 설정 파일이 잘못되었을 때 보여 줄 알림 본문을 만든다.
-// 알림 본문은 256자에서 잘리므로 중요한 내용을 앞에 둔다.
-func settingsErrorMessage(err error, s capstore.Settings) string {
-	msg := err.Error()
-	if !strings.HasPrefix(msg, capstore.ConfigFileName) {
-		msg = sentenceCase(msg) // 파일 이름으로 시작하는 문구는 이름을 그대로 둔다
-	}
-	if s.Retention == 0 {
-		msg += "\nAutomatic deletion is off until this is fixed."
-	}
-	return msg + "\nSaving to " + s.Base
-}
-
-// sentenceCase는 오류 문구의 첫 글자를 대문자로 바꿔 알림 본문으로 쓸 수 있게 한다.
-func sentenceCase(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
-}
-
 func (c *appController) updateTrayTooltip() {
 	if c.trayApp == nil {
 		return
@@ -373,16 +349,7 @@ func (c *appController) updateTrayTooltip() {
 	if c.recMgr != nil {
 		count += c.recMgr.Count()
 	}
-	var tip string
-	switch count {
-	case 0:
-		tip = "CaptureAgent (Win + Shift + A)"
-	case 1:
-		tip = "CaptureAgent — 1 capture open (Win + Shift + A)"
-	default:
-		tip = fmt.Sprintf("CaptureAgent — %d captures open (Win + Shift + A)", count)
-	}
-	c.trayApp.SetTooltip(tip)
+	c.trayApp.SetTooltip(tooltipText(count, "Win + Shift + A"))
 }
 
 func (c *appController) onViewerCountChanged(_ int) {
@@ -480,34 +447,6 @@ func logDir() string {
 		}
 	}
 	return os.TempDir()
-}
-
-// bestEffortWriter는 쓰기를 그대로 전달하고 오류를 보고하지 않는다.
-type bestEffortWriter struct{ w io.Writer }
-
-func (b bestEffortWriter) Write(p []byte) (int, error) {
-	_, _ = b.w.Write(p)
-	return len(p), nil
-}
-
-func setupLogging(console bool) func() {
-	logPath := filepath.Join(logDir(), "captureagent.log")
-	if info, err := os.Stat(logPath); err == nil && info.Size() > 2*1024*1024 {
-		_ = os.Remove(logPath)
-	}
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return func() {}
-	}
-	if console {
-		// 파일을 먼저 두고 stderr 오류는 무시한다. GUI 서브시스템 빌드에는 유효한 stderr가 없고,
-		// io.MultiWriter는 처음 실패한 writer에서 멈추기 때문이다.
-		log.SetOutput(io.MultiWriter(f, bestEffortWriter{os.Stderr}))
-	} else {
-		log.SetOutput(f)
-	}
-	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
-	return func() { _ = f.Close() }
 }
 
 func main() {
