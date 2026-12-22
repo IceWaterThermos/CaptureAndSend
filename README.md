@@ -198,7 +198,7 @@ The captures folder and how long refresh folders are kept are set in `%LOCALAPPD
 ## AI Chat
 
 <p align="center">
-  <img src="assets/shot-aichat.png" alt="AI Chat composer showing auto-synced #1, #2, and #3 video notes, green-dot Claude target selector, and Send button" width="560" />
+  <img src="assets/shot-aichat.png" alt="AI Chat composer showing auto-synced #1, #2, and #3 video notes, green-dot Claude target selector, and Send button" width="548" />
 </p>
 
 The AI Chat composer sends your open captures and notes to a desktop AI chat in one step, so you no longer copy each screenshot, switch apps, paste and explain by hand. It works with the **Antigravity**, **Claude** and **Codex** desktop apps.
